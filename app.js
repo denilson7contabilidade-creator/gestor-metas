@@ -2,7 +2,7 @@
 /* Gestor de Metas — app instalável, dados guardados só no aparelho.
    Família: Gestor de Finanças (mesmo endereço, pastas vizinhas). */
 
-const VERSAO_APP = "3.0";
+const VERSAO_APP = "3.1";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -293,10 +293,10 @@ function desenhar() {
   ligarComuns();
 }
 function nav() {
-  const b = (aba, icone, rot) => `<button data-aba="${aba}" class="${S.aba === aba ? "ativo" : ""}">${ic(icone)}${rot}</button>`;
-  return `<nav class="nav">${b("hoje", "calendar", "Hoje")}${b("metas", "target", "Metas")}
+  const b = (aba, emo, rot) => `<button data-aba="${aba}" class="${S.aba === aba ? "ativo" : ""}"><span class="nav-emo">${emo}</span>${rot}</button>`;
+  return `<nav class="nav">${b("hoje", "📅", "Hoje")}${b("metas", "🎯", "Metas")}
     <button class="mais" data-novo aria-label="Adicionar"><span>${ic("plus")}</span></button>
-    ${b("relatorios", "chart-column", "Relatórios")}${b("ajustes", "settings", "Ajustes")}</nav>`;
+    ${b("relatorios", "📊", "Relatórios")}${b("ajustes", "⚙️", "Ajustes")}</nav>`;
 }
 const ligar = {};
 
@@ -372,40 +372,6 @@ function linhaMeta(m, nivel = 0) {
     <span class="trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i></span>
     <small>${esc(p.rot)} · <span class="${!p.completa && diasAtePrazo(m) < 0 ? "vencido" : ""}">${p.completa ? "concluída" : textoPrazo(m)}</span>${planosDe("meta", m.id).length ? ` · ${ic("calendar-clock")}plano` : ""}</small></span></button>`;
 }
-function telaMetas() {
-  if (!S.ano) S.ano = anoPadrao();
-  const doAno = S.d.metas.filter((m) => Number(m.ano) === S.ano && !m.encerrada);
-  const cats = S.d.cats.filter((c) => doAno.some((m) => m.cat === c.id));
-  if (S.filtro !== "todas" && !cats.some((c) => c.id === S.filtro)) S.filtro = "todas";
-  const vis = doAno.filter((m) => S.filtro === "todas" || m.cat === S.filtro);
-  const ps = doAno.map(progresso), media = ps.length ? ps.reduce((s, p) => s + p.pct, 0) / ps.length : 0, comp = ps.filter((p) => p.completa).length;
-  const anos = anosDisponiveis(), i = anos.indexOf(S.ano);
-  let corpo = "";
-  if (cats.length > 1) corpo += `<div class="filtros"><button data-filtro="todas" class="${S.filtro === "todas" ? "ativo" : ""}">Todas</button>${cats.map((c) => `<button data-filtro="${c.id}" class="${S.filtro === c.id ? "ativo" : ""}">${esc(c.nome)}</button>`).join("")}</div>`;
-  const abertas = vis.filter((m) => !progresso(m).completa).sort((x, y) => x.prazo.localeCompare(y.prazo)), feitas = vis.filter((m) => progresso(m).completa);
-  if (!doAno.length) corpo += `<div class="vazio">${ic("target")}Nenhuma meta em andamento para ${S.ano}.<br>Ex.: passar numa prova, subir de cargo, comprar algo, ler 12 livros.<button class="btn preto" data-nova-meta>${ic("plus")} Criar meta para ${S.ano}</button></div>`;
-  // submetas aparecem logo abaixo da meta maior
-  const aninhar = (lista) => { const ids = new Set(lista.map((m) => m.id)), out = [], vai = (m, n) => { out.push([m, n]); lista.filter((x) => x.pai === m.id).forEach((x) => n < 3 && vai(x, n + 1)); }; lista.filter((m) => !m.pai || !ids.has(m.pai)).forEach((m) => vai(m, 0)); return out; };
-  if (abertas.length) corpo += `<div class="sec"><span>Em andamento</span><span>${abertas.length}</span></div>` + aninhar(abertas).map(([m, n]) => linhaMeta(m, n)).join("");
-  if (feitas.length) corpo += `<div class="sec"><span>Concluídas</span><span>${feitas.length}</span></div>` + feitas.map((m) => linhaMeta(m)).join("");
-  const nEnc = S.d.metas.filter((m) => m.encerrada).length;
-  corpo += `<button class="atalho" data-mural><span class="bola">${ic("trophy")}</span><span class="meio"><b>Mural de metas</b><small>${nEnc ? `${plural(nEnc, "meta encerrada", "metas encerradas")}, com o porquê e o que aprendeu` : "Metas encerradas ficam aqui, atingidas ou não"}</small></span><span class="seta">${ic("chevron-right")}</span></button>`;
-  return `<header class="topo">
-      <div class="topo-linha"><button class="bt-redondo${i > 0 ? "" : " vazio"}" data-ano="-1" ${i > 0 ? "" : "disabled"} aria-label="Ano anterior">${i > 0 ? ic("chevron-left") : ""}</button>
-        <div class="tit"><b>Metas de ${S.ano}</b><small>${doAno.length} ${doAno.length === 1 ? "meta" : "metas"}</small></div>
-        <button class="bt-redondo" data-ano="1" aria-label="Próximo ano">${ic("chevron-right")}</button></div>
-      <div class="painel">${anel(media)}<div class="txt"><b>${doAno.length ? `${comp} de ${doAno.length} ${doAno.length === 1 ? "concluída" : "concluídas"}` : "Comece seu ano"}</b>
-        <span>${doAno.length ? "Média de progresso de todas as metas" : `Defina o que quer conquistar em ${S.ano}`}</span></div></div>
-    </header><main class="conteudo">${corpo}</main>`;
-}
-ligar.metas = () => {
-  $$("[data-ano]").forEach((b) => (b.onclick = () => { S.ano += Number(b.dataset.ano); S.filtro = "todas"; desenhar(); }));
-  $$("[data-filtro]").forEach((b) => (b.onclick = () => { S.filtro = b.dataset.filtro; desenhar(); }));
-  $$("[data-meta]").forEach((b) => (b.onclick = () => telaMeta(b.dataset.meta)));
-  const n = $("[data-nova-meta]"); if (n) n.onclick = () => escolherModelo();
-  $("[data-mural]").onclick = () => abrirMural();
-};
-
 /* ---------- DETALHE DA META ---------- */
 function telaMeta(id, substituir = false, opts = {}) {
   const m = S.d.metas.find((x) => x.id === id); if (!m) return;
@@ -435,31 +401,38 @@ function telaMeta(id, substituir = false, opts = {}) {
   } else {
     corpo = blocoRotina(m);
   }
-  const mostrarEtapas = m.etapas.length || m.tipo === "etapas" || m.tipo === "simples" || m.verEtapas;
-  const html = (m.encerrada ? bannerEncerrada(m) : blocoConselheiro(m)) + acoesMeta(m)
-    + (mostrarEtapas ? blocoEtapas(m) : "") + corpo
-    + (m.custo ? blocoCusto(m) : "")
-    + (submetas(m).length || m.tipo === "etapas" ? blocoSubmetas(m) : "")
-    + blocoDiario(m, opts.diarioTodos)
-    + `<button class="atalho" data-tl><span class="bola">${ic("history")}</span><span class="meio"><b>Linha do tempo</b><small>Tudo o que aconteceu nesta meta</small></span><span class="seta">${ic("chevron-right")}</span></button>`;
+  // 3.1: a meta fica em abas (Resumo · [itens] · Etapas · Diário)
+  S.abaMeta ||= {};
+  const temItens = m.tipo === "lista" || m.tipo === "valor" || m.tipo === "numero";
+  const abas = [["resumo", "Resumo"], ...(temItens ? [["itens", m.tipo === "lista" ? (m.unidade ? m.unidade.charAt(0).toUpperCase() + m.unidade.slice(1) : "Itens") : m.tipo === "valor" ? "Depósitos" : "Registros"]] : []), ["etapas", `Etapas${m.etapas.length ? ` ${m.etapas.filter((e) => e.feito).length}/${m.etapas.length}` : ""}`], ["diario", `Diário${m.diario.length ? " " + m.diario.length : ""}`]];
+  let aba = opts.aba || S.abaMeta[m.id] || (m.tipo === "etapas" ? "etapas" : temItens ? "itens" : "resumo");
+  if (!abas.some(([k]) => k === aba)) aba = "resumo";
+  S.abaMeta[m.id] = aba;
+  const conteudoAba = aba === "itens" ? corpo
+    : aba === "etapas" ? blocoEtapas(m) + (submetas(m).length || m.tipo === "etapas" ? blocoSubmetas(m) : "")
+    : aba === "diario" ? blocoDiario(m, opts.diarioTodos)
+    : (m.motivo || m.recompensa ? `<section class="bloco motivo-bloco">${m.motivo ? `<div class="mt-l"><span>💡</span><span><b>Por que importa:</b> ${esc(m.motivo)}</span></div>` : ""}${m.recompensa ? `<div class="mt-l"><span>🎁</span><span><b>Recompensa:</b> ${esc(m.recompensa)}</span></div>` : ""}</section>` : "")
+      + (m.encerrada ? bannerEncerrada(m) : blocoConselheiro(m)) + acoesMeta(m) + (temItens ? "" : corpo)
+      + (m.custo ? blocoCusto(m) : "") + (m.tipo !== "etapas" && submetas(m).length ? blocoSubmetas(m) : "")
+      + `<button class="atalho" data-tl><span class="bola">${ic("history")}</span><span class="meio"><b>Linha do tempo</b><small>Tudo o que aconteceu nesta meta</small></span><span class="seta">${ic("chevron-right")}</span></button>`;
+  const html = `<div class="abas-meta">${abas.map(([k, n]) => `<button data-aba-meta="${k}" class="${k === aba ? "on" : ""}">${esc(n)}</button>`).join("")}</div><div class="aba-conteudo">${conteudoAba}</div>`;
   const falta = m.tipo === "valor" ? `Faltam ${fmtR(Math.max(0, m.alvo - p.feito))}` : m.tipo === "numero" ? `Faltam ${fmtN(Math.max(0, m.alvo - p.feito))} ${m.unidade || ""}` : m.tipo === "lista" ? `Faltam ${fmtN(Math.max(0, Math.round(m.alvo) - m.itens.filter((i) => i.feito).length))}` : "";
   const marca = !p.completa && !m.encerrada && m.tipo !== "simples" && fracaoPrazo(m) > 0 && fracaoPrazo(m) < 1;
   const pai = metaPai(m);
   const el = abrirCamada(`<header class="topo">
       <div class="topo-linha"><button class="bt-redondo" data-voltar aria-label="Voltar">${ic("chevron-left")}</button>
-        <div class="tit"><b>${esc(m.titulo)}</b><small>${esc(c.nome)} · ${esc(M.nome)} · prazo ${dataBR(m.prazo)}</small></div>
+        <div class="tit"><b><span class="tit-emoji">${emojiMeta(m)}</span> ${esc(m.titulo)}</b><small>${esc(c.nome)} · ${esc(M.nome)} · prazo ${dataBR(m.prazo)}</small></div>
         <button class="bt-redondo" data-editar aria-label="Editar meta">${ic("pencil")}</button></div>
       ${pai ? `<button class="det-pai" data-abrir-sub="${pai.id}">${ic("git-branch")} Parte de: ${esc(pai.titulo)}</button>` : ""}
       <div class="det-grande">${Math.round(p.pct * 100)}%</div>
       <div class="det-sub">${esc(p.rot)}${!p.completa && falta ? " · " + falta : p.completa ? " · Meta alcançada!" : ""}</div>
       <div class="trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i>${marca ? `<em style="left:${(fracaoPrazo(m) * 100).toFixed(1)}%"></em>` : ""}</div>
-      ${!p.completa && !m.encerrada ? `<div class="det-prazo">${ic("calendar-clock")} ${textoPrazo(m, true)}${marca ? " · a marca na barra é onde você deveria estar hoje" : ""}</div>` : ""}
-      ${m.motivo ? `<div class="det-motivo">${ic("lightbulb")}<span><b>Por quê:</b> ${esc(m.motivo)}</span></div>` : ""}
-      ${m.recompensa ? `<div class="det-motivo">${ic("gift")}<span><b>Recompensa:</b> ${esc(m.recompensa)}</span></div>` : ""}
+      ${!p.completa && !m.encerrada ? `<div class="det-prazo">${ic("calendar-clock")} ${textoPrazo(m, true)}${marca ? " · ▮ = onde deveria estar hoje" : ""}</div>` : ""}
     </header><div class="corpo">${html}</div>`, { tela: true, aoFechar: desenhar, substituir, re: () => telaMeta(id, true, opts) });
   const de_novo = () => telaMeta(id, true, opts);
   $("[data-voltar]", el).onclick = () => fechar();
   $("[data-editar]", el).onclick = () => editarMeta(m);
+  $$("[data-aba-meta]", el).forEach((b) => (b.onclick = () => { S.abaMeta[m.id] = b.dataset.abaMeta; telaMeta(id, true, { ...opts, aba: b.dataset.abaMeta }); }));
   ligarBlocoPlano(el, "meta", m); ligarBlocoPlano(el, "custo", m);
   // conselheiro e ações
   $$("[data-cons]", el).forEach((b) => (b.onclick = () => { const k = b.dataset.cons; if (k === "encerrar") encerrarMeta(m); if (k === "plano") abrirPlano("meta", m); if (k === "planoCusto") abrirPlano("custo", m); }));
@@ -471,7 +444,7 @@ function telaMeta(id, substituir = false, opts = {}) {
       if (!m.foco && S.d.metas.filter((x) => x.foco && ativa(x)).length >= 3) return aviso("Você já tem 3 metas em foco. Tire uma para colocar esta.");
       m.foco = !m.foco; gravar(); de_novo(); aviso(m.foco ? "Meta em foco: aparece na tela Hoje" : "Meta tirada do foco");
     }
-    if (k === "anotar") { const t = $("[data-add-diario] textarea", el); t.scrollIntoView({ block: "center" }); t.focus(); }
+    if (k === "anotar") { S.abaMeta[m.id] = "diario"; telaMeta(id, true, { ...opts, aba: "diario" }); setTimeout(() => { const t = $(".camada:last-child [data-add-diario] textarea"); if (t) t.focus(); }, 60); }
     if (k === "compartilhar") compartilharMeta(m);
     if (k === "mais") menuMaisMeta(m);
   }));
@@ -487,16 +460,11 @@ function telaMeta(id, substituir = false, opts = {}) {
     if (e.feito) aviso(!antes && progresso(m).completa ? "Todas as etapas concluídas! 🎉" : "Etapa concluída 👏");
   }));
   $$("[data-menu-etapa]", el).forEach((b) => (b.onclick = () => menuEtapa(m, m.etapas.find((x) => x.id === b.dataset.menuEtapa))));
-  const fe = $("[data-add-etapa]", el);
-  if (fe) fe.onsubmit = (ev) => {
-    ev.preventDefault(); const t = fe.t.value.trim(); if (!t) return;
-    m.etapas.push({ id: novoId(), texto: t, prazo: fe.d.value || null, feito: false }); gravar(); de_novo();
-    setTimeout(() => { const i = $(".camada:last-child [data-add-etapa] input"); if (i) i.focus(); }, 30);
-  };
+  ligarEtapas(el, m, de_novo);
   // diário
   const fd = $("[data-add-diario]", el); let tipoD = "evolucao";
-  $$("[data-dt]", fd).forEach((b) => (b.onclick = () => { tipoD = b.dataset.dt; $$("[data-dt]", fd).forEach((y) => y.classList.toggle("sel", y === b)); }));
-  fd.onsubmit = (ev) => { ev.preventDefault(); const t = fd.t.value.trim(); if (!t) return; m.diario.push({ id: novoId(), data: hoje(), tipo: tipoD, texto: t, criado: Date.now() }); gravar(); de_novo(); aviso("Anotado no diário"); };
+  if (fd) $$("[data-dt]", fd).forEach((b) => (b.onclick = () => { tipoD = b.dataset.dt; $$("[data-dt]", fd).forEach((y) => y.classList.toggle("sel", y === b)); }));
+  if (fd) fd.onsubmit = (ev) => { ev.preventDefault(); const t = fd.t.value.trim(); if (!t) return; m.diario.push({ id: novoId(), data: hoje(), tipo: tipoD, texto: t, criado: Date.now() }); gravar(); de_novo(); aviso("Anotado no diário"); };
   $$("[data-menu-diario]", el).forEach((b) => (b.onclick = () => menuDiario(m, m.diario.find((x) => x.id === b.dataset.menuDiario))));
   const dt = $("[data-diario-todos]", el); if (dt) dt.onclick = () => { opts.diarioTodos = true; de_novo(); };
   // submetas, rotina, custo, linha do tempo
@@ -506,7 +474,7 @@ function telaMeta(id, substituir = false, opts = {}) {
   if (nr) nr.onclick = () => editarAfazer(null, false, { liga: { tipo: "meta", id: m.id, qtd: m.tipo === "numero" ? 1 : 0 }, titulo: (M.rotina && M.rotina.titulo) || "", repete: (M.rotina && M.rotina.repete) || "util", hora: (M.rotina && M.rotina.hora) || "", cat: m.cat, ate: m.prazo });
   const fc = $("[data-add-custo]", el);
   if (fc) fc.onsubmit = (ev) => { ev.preventDefault(); const v = lerCentavos(fc.v.value); if (!Number.isFinite(v) || !v) return aviso("Digite um valor. Ex.: 150,00"); m.custoRegs.push({ id: novoId(), valor: v, data: hoje(), nota: "Guardado" }); gravar(); de_novo(); aviso(`${fmtR(v)} guardados para o custo`); };
-  $("[data-tl]", el).onclick = () => telaLinhaTempo(m);
+  const tl = $("[data-tl]", el); if (tl) tl.onclick = () => telaLinhaTempo(m);
   // tipos antigos
   $$("[data-item]", el).forEach((b) => (b.onclick = () => { const x = m.itens.find((i) => i.id === b.dataset.item); x.feito = !x.feito; x.feitoAuto = false; if (x.feito) x.feitoEm = hoje(); else delete x.feitoEm; const antes = p.completa; gravar(); de_novo(); if (!antes && progresso(m).completa) aviso("Meta alcançada! 🎉"); }));
   $$("[data-menu-item]", el).forEach((b) => (b.onclick = () => menuItem(m, m.itens.find((i) => i.id === b.dataset.menuItem))));
@@ -1019,14 +987,6 @@ function bannerEncerrada(m) {
     <div class="enc-bts"><button class="mini-bt" data-enc-editar>${ic("pencil")} Editar</button><button class="mini-bt" data-reabrir>${ic("repeat")} Reabrir</button>${e.status !== "atingida" ? `<button class="mini-bt" data-tentar>${ic("target")} Tentar de novo</button>` : ""}</div>
     <button class="btn claude" data-claude style="margin-top:10px">${ic("sparkles")} Pedir ao Claude: o que aprender com essa meta</button></section>`;
 }
-function blocoEtapas(m) {
-  const ord = etapasOrdenadas(m), pe = proximaEtapa(m);
-  return `<section class="bloco" data-bloco-etapas><div class="bloco-cab"><b>${ic("list-checks")} Etapas</b><span>${m.etapas.filter((e) => e.feito).length}/${m.etapas.length}</span></div>
-    ${ord.length ? ord.map((e) => { const atr = !e.feito && e.prazo && e.prazo < hoje(); return `<div class="etapa${e.feito ? " feito" : ""}${e === pe ? " atual" : ""}"><button class="marca" data-etapa="${e.id}" aria-label="${e.feito ? "Desmarcar etapa" : "Marcar etapa como feita"}"><i>${e.feito ? ic("check") : ""}</i></button>
-      <span class="t"><span class="et-txt">${esc(e.texto)}</span><small class="${atr ? "vencido" : ""}">${e.feito ? `concluída em ${dataCurta(e.feitoEm)}` : e.prazo ? `${atr ? "atrasada · era até" : "até"} ${dataCurta(e.prazo)}${e === pe ? " · próximo passo" : ""}` : "sem prazo"}</small>${e.nota ? `<small class="et-nota">${esc(e.nota)}</small>` : ""}</span>
-      <button class="rm" data-menu-etapa="${e.id}" aria-label="Opções da etapa">${ic("ellipsis-vertical")}</button></div>`; }).join("") : `<p class="dica" style="margin:0 0 8px">Nenhuma etapa ainda. Divida a meta em passos menores, cada um com uma data.</p>`}
-    <form class="add-linha com-data" data-add-etapa><input name="t" maxlength="120" placeholder="Nova etapa…" required aria-label="Nova etapa"><input name="d" type="date" aria-label="Prazo da etapa" max="${m.prazo}"><button class="btn preto" aria-label="Adicionar etapa">${ic("plus")}</button></form></section>`;
-}
 function blocoDiario(m, todos) {
   const ents = m.diario.slice().sort((a, b) => b.data.localeCompare(a.data) || (b.criado || 0) - (a.criado || 0));
   const mostra = todos ? ents : ents.slice(0, 4);
@@ -1040,7 +1000,7 @@ function blocoDiario(m, todos) {
 function blocoSubmetas(m) {
   const subs = submetas(m);
   return `<section class="bloco"><div class="bloco-cab"><b>${ic("git-branch")} Submetas</b><button class="mini-bt" data-nova-sub>${ic("plus")} Criar</button></div>
-    ${subs.length ? subs.map((s) => { const p = progresso(s); return `<button class="sub-l" data-abrir-sub="${s.id}"><span class="meio"><b>${esc(s.titulo)}</b><span class="mini-trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i></span><small>${s.encerrada ? rotuloEnc(s) : p.completa ? "concluída" : `${Math.round(p.pct * 100)}% · ${textoPrazo(s)}`}</small></span>${ic("chevron-right")}</button>`; }).join("")
+    ${subs.length ? subs.map((s) => { const p = progresso(s); return `<button class="sub-l" data-abrir-sub="${s.id}"><span class="sub-emo" style="background:${fundoEmoji(s)}">${emojiMeta(s)}</span><span class="meio"><b>${esc(s.titulo)}</b><span class="mini-trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i></span><small>${s.encerrada ? rotuloEnc(s) : p.completa ? "concluída" : `${Math.round(p.pct * 100)}% · ${textoPrazo(s)}`}</small></span>${ic("chevron-right")}</button>`; }).join("")
       : `<p class="dica" style="margin:0">Metas grandes ficam mais fáceis quando divididas. Ex.: “Ter meu escritório” → “Passar no CRC” + “Montar a sala”. Cada submeta concluída conta como uma etapa desta meta.</p>`}</section>`;
 }
 function blocoCusto(m) {
@@ -1063,21 +1023,8 @@ function blocoRotina(m) {
 /* ---------- etapas, diário: editar ---------- */
 function menuEtapa(m, e) {
   if (!e) return;
-  menuAcoes(e.texto, e.feito ? `Concluída em ${dataBR(e.feitoEm)}` : e.prazo ? `Até ${dataBR(e.prazo)}` : "Sem prazo", () => {
-    const el = abrirCamada(`<h2>Editar etapa</h2><form data-f>
-      <label>Etapa<input name="t" maxlength="120" required value="${esc(e.texto)}"></label>
-      <label>Prazo da etapa<input type="date" name="d" value="${e.prazo || ""}"></label>
-      <label>Comentário da etapa (opcional)<textarea name="n" rows="3" maxlength="500" placeholder="Ex.: falta pagar a taxa">${esc(e.nota)}</textarea></label>
-      <label class="marcar-linha"><input type="checkbox" name="feito" ${e.feito ? "checked" : ""}> Etapa concluída</label>
-      <div class="botoes"><button class="btn preto">${ic("check")} Salvar</button></div></form>`, { aoFechar: refrescar, substituir: true });
-    const f = $("[data-f]", el);
-    f.onsubmit = (ev) => {
-      ev.preventDefault(); const t = f.t.value.trim(); if (!t) return;
-      Object.assign(e, { texto: t, prazo: f.d.value || null, nota: f.n.value.trim() });
-      if (f.feito.checked && !e.feito) e.feitoEm = hoje(); if (!f.feito.checked) delete e.feitoEm;
-      e.feito = f.feito.checked; gravar(); fechar(); aviso("Etapa atualizada");
-    };
-  }, () => { m.etapas = m.etapas.filter((x) => x.id !== e.id); gravar(); fechar(); aviso("Etapa excluída"); });
+  menuAcoes(e.texto, e.feito ? `Concluída em ${dataBR(e.feitoEm)}` : e.prazo ? `Até ${dataBR(e.prazo)}` : "Sem data", () => fechar(1, () => editarEtapa(m, e)),
+    () => { m.etapas = m.etapas.filter((x) => x.id !== e.id); gravar(); fechar(); aviso("Etapa excluída"); });
 }
 function menuDiario(m, x) {
   if (!x) return;
@@ -1299,7 +1246,7 @@ function abrirMural(substituir = false) {
       <div class="cont-topo"><div><b>${n("atingida")}</b><small>atingidas</small></div><div><b>${n("nao")}</b><small>não atingidas</small></div><div><b>${n("desisti")}</b><small>desistências</small></div><div><b>${taxa}%</b><small>de sucesso</small></div></div></header>
     <div class="corpo">
       <div class="filtros">${[["todas", "Todas"], ["atingida", "Atingidas"], ["nao", "Não atingidas"], ["desisti", "Desisti"]].map(([k, t]) => `<button data-mf="${k}" class="${f === k ? "ativo" : ""}">${t}</button>`).join("")}</div>
-      ${vis.length ? vis.map((m) => { const E = ENC[m.encerrada.status]; return `<button class="mural-c" data-abrir-sub="${m.id}"><div class="mural-l1"><b>${esc(m.titulo)}</b><span class="chip ${E.cls}">${E.emoji} ${E.rot}</span></div>
+      ${vis.length ? vis.map((m) => { const E = ENC[m.encerrada.status]; return `<button class="mural-c" data-abrir-sub="${m.id}"><div class="mural-l1"><b>${emojiMeta(m)} ${esc(m.titulo)}</b><span class="chip ${E.cls}">${E.emoji} ${E.rot}</span></div>
         <small>${esc(cat(m.cat).nome)} · ${dataBR(m.encerrada.data)} · ${Math.round(progresso(m).pct * 100)}% feito</small>
         ${m.encerrada.porque ? `<p><b>${E.porque}</b> ${esc(m.encerrada.porque)}</p>` : ""}${m.encerrada.aprendi ? `<p class="aprendi"><b>Aprendi:</b> ${esc(m.encerrada.aprendi)}</p>` : ""}</button>`; }).join("")
         : `<div class="vazio">${ic("trophy")}${enc.length ? "Nenhuma meta neste filtro." : "Quando você encerrar uma meta (atingida ou não), ela aparece aqui com o porquê e o que você aprendeu."}</div>`}
@@ -1321,7 +1268,7 @@ function blocoFoco() {
   if (!fs.length) return "";
   return `<div class="sec"><span>Metas em foco</span><span>${fs.length}/3</span></div><div class="focos">${fs.map((m) => {
     const p = progresso(m), r = ritmoMeta(m), px = proxPassoTxt(m);
-    return `<button class="foco-c" data-abrir-meta="${m.id}" style="--cc:${cat(m.cat).cor}"><span class="foco-l1"><b>${esc(m.titulo)}</b><span class="chip ${r.cls}">${esc(r.st)}</span></span>
+    return `<button class="foco-c" data-abrir-meta="${m.id}" style="--cc:${cat(m.cat).cor}"><span class="foco-l1"><b><span class="foco-emo" style="background:${fundoEmoji(m)}">${emojiMeta(m)}</span>${esc(m.titulo)}</b><span class="chip ${r.cls}">${esc(r.st)}</span></span>
       <span class="mini-trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i></span><small>${Math.round(p.pct * 100)}% · ${p.completa ? "concluída" : textoPrazo(m)}</small>
       ${px ? `<span class="foco-prox">${ic("arrow-right")}<span>${esc(px)}</span></span>` : ""}</button>`; }).join("")}</div>`;
 }
@@ -1384,6 +1331,188 @@ function telaModelos() {
   const el = abrirCamada(`<h2>Seus modelos de meta</h2><div class="caixa" data-lista></div><div class="botoes" style="margin-top:14px"><button class="btn preto" data-ok>Pronto</button></div>`, { aoFechar: desenhar });
   desenharLista(el);
   $("[data-ok]", el).onclick = () => fechar();
+}
+
+/* ---------- METAS EM PAINEL (3.1) ---------- */
+const EMO_MOD = { prova: "🎓", cargo: "💼", compra: "🛍️", dinheiro: "💰", leitura: "📚", habito: "🔁", cnh: "🚗", curso: "💻", saude: "💪", viagem: "✈️", negocio: "🏪", reforma: "🏠", personalizada: "🎯" };
+const EMOJIS = ["🎯", "🎓", "📚", "✍️", "🧠", "💼", "📈", "🏆", "💰", "🐷", "🏦", "🧾", "🛍️", "🎁", "🚗", "🏍️", "✈️", "🏖️", "🏠", "🛋️", "🔨", "💻", "📱", "🖥️", "💪", "🏃", "⚽", "🥗", "❤️", "😴", "👶", "👨‍👩‍👦", "🙏", "🎸", "📷", "🎨", "🌱", "🐶", "🏪", "⭐", "🔥", "⏰"];
+const emojiMeta = (m) => m.emoji || EMO_MOD[m.modelo] || (S.d.modelos.find((x) => x.id === m.modelo) || {}).emoji || "🎯";
+const corMeta = (m) => cat(m.cat).cor;
+const fundoEmoji = (m) => `${corMeta(m)}22`;
+// meta atrasada: prazo vencido, etapa vencida ou atrás do ritmo
+function infoAtraso(m) {
+  if (!ativa(m)) return null; const p = progresso(m); if (p.completa) return null;
+  const h = hoje(), d = diasAtePrazo(m);
+  if (d < 0) return { txt: `o prazo venceu em ${dataBR(m.prazo)}`, val: plural(-d, "dia", "dias") };
+  const ev = m.etapas.filter((e) => !e.feito && e.prazo && e.prazo < h).sort((a, b) => a.prazo.localeCompare(b.prazo))[0];
+  if (ev) return { txt: `etapa “${ev.texto}” venceu em ${dataCurta(ev.prazo)}`, val: plural(diffDias(ev.prazo, h), "dia", "dias") };
+  const r = ritmoMeta(m);
+  if (r.cls === "ruim") return { txt: `${p.rot} · atrás do ritmo`, val: `${Math.round(p.pct * 100)}% de ${Math.round(r.esp * 100)}%` };
+  return null;
+}
+const metaAtrasada = (m) => !!infoAtraso(m);
+const metaConcluida = (m) => (m.encerrada ? m.encerrada.status === "atingida" : progresso(m).completa);
+function anosSeg() {
+  const s = new Set(S.d.metas.map((m) => Number(m.ano)).filter(Boolean)); const a = new Date().getFullYear(); s.add(a); s.add(a + 1);
+  return [...s].sort((x, y) => x - y);
+}
+const doAnoSel = (ano) => S.d.metas.filter((m) => ano === "todos" || Number(m.ano) === ano);
+const segAnos = (sel, attr) => `<div class="seg-anos">${anosSeg().map((a) => `<button data-${attr}="${a}" class="${sel === a ? "on" : ""}">${a}</button>`).join("")}<button data-${attr}="todos" class="${sel === "todos" ? "on" : ""}">Todos os anos</button></div>`;
+function subTextoMeta(m) {
+  const p = progresso(m);
+  if (m.encerrada) return rotuloEnc(m);
+  if (p.completa) return dataConclusao(m) ? `concluída em ${dataCurta(dataConclusao(m))}` : "concluída";
+  const at = infoAtraso(m); if (at && !/ritmo/.test(at.txt)) return at.txt.charAt(0).toUpperCase() + at.txt.slice(1);
+  const pe = proximaEtapa(m); if (pe) return `Próximo: ${pe.texto}${pe.prazo ? " · " + dataCurta(pe.prazo) : ""}`;
+  return `${p.rot} · ${textoPrazo(m)}`;
+}
+function cartaoMeta(m) {
+  const p = progresso(m), at = metaAtrasada(m), r = m.encerrada ? { cls: ENC[m.encerrada.status].cls, st: ENC[m.encerrada.status].rot } : p.completa ? { cls: "ok", st: "Concluída" } : at ? { cls: "ruim", st: "Atrasada" } : ritmoMeta(m);
+  const cor = at ? "#C62828" : r.cls === "ok" ? "#1F8A55" : corMeta(m), pai = metaPai(m);
+  return `<button class="pm" data-meta="${m.id}"><span class="chip ${r.cls} pm-st">${esc(r.st)}</span>
+    <span class="pm-ico" style="background:${fundoEmoji(m)}">${emojiMeta(m)}</span>
+    <b>${m.foco ? "⭐ " : ""}${esc(m.titulo)}</b>${pai ? `<small class="pm-pai">↳ ${esc(pai.titulo)}</small>` : ""}
+    <span class="pm-pc">${Math.round(p.pct * 100)}%</span>
+    <span class="pm-bar"><i style="width:${Math.max(2, p.pct * 100).toFixed(1)}%;background:${cor}"></i></span>
+    <small>${esc(subTextoMeta(m))}</small></button>`;
+}
+function telaMetas() {
+  if (S.ano == null) S.ano = anoPadrao();
+  const todas = doAnoSel(S.ano), ativas = todas.filter(ativa);
+  const andamento = ativas.filter((m) => !progresso(m).completa), atrasadas = andamento.filter(metaAtrasada);
+  const concl = todas.filter(metaConcluida), desist = todas.filter((m) => m.encerrada && m.encerrada.status !== "atingida");
+  const cats = S.d.cats.filter((c) => ativas.some((m) => m.cat === c.id));
+  const fils = [["todas", "Todas"], ["atrasadas", "⚠️ Atrasadas"], ["ritmo", "No ritmo"], ["foco", "⭐ Em foco"], ...cats.map((c) => [c.id, c.nome])];
+  if (!fils.some(([k]) => k === S.filtro)) S.filtro = "todas";
+  const passa = (m) => S.filtro === "todas" || (S.filtro === "atrasadas" ? metaAtrasada(m) : S.filtro === "ritmo" ? !metaAtrasada(m) && !progresso(m).completa : S.filtro === "foco" ? m.foco : m.cat === S.filtro);
+  const vis = ativas.filter(passa), porPrazo = (x, y) => x.prazo.localeCompare(y.prazo);
+  const gA = vis.filter(metaAtrasada).sort(porPrazo), gN = vis.filter((m) => !metaAtrasada(m) && !progresso(m).completa).sort(porPrazo), gC = vis.filter((m) => progresso(m).completa);
+  const grupo = (tit, l) => (l.length ? `<div class="sec2"><span>${tit}</span><span>${l.length}</span></div><div class="painel-metas">${l.map(cartaoMeta).join("")}</div>` : "");
+  const nomeAno = S.ano === "todos" ? "todos os anos" : S.ano;
+  let corpo = `<div class="filtros">${fils.map(([k, n]) => `<button data-filtro="${k}" class="${S.filtro === k ? "ativo" : ""}">${esc(n)}</button>`).join("")}</div>`;
+  if (!ativas.length) corpo += `<div class="vazio"><span style="font-size:40px">🎯</span>Nenhuma meta em andamento em ${nomeAno}.<br>Ex.: passar numa prova, subir de cargo, comprar algo, ler 12 livros.</div>`;
+  else if (!vis.length) corpo += `<div class="vazio" style="padding:30px 20px">Nenhuma meta neste filtro.</div>`;
+  corpo += grupo("⚠️ Atrasadas", gA) + grupo("🎯 Em andamento", gN) + grupo("🏆 Concluídas", gC);
+  corpo += `<div style="padding:16px 12px 4px"><button class="btn preto" data-nova-meta>${ic("plus")} Nova meta</button></div>`;
+  corpo += `<button class="atalho" data-mural><span class="bola" style="font-size:20px">🏆</span><span class="meio"><b>Mural de metas</b><small>${desist.length + todas.filter((m) => m.encerrada && m.encerrada.status === "atingida").length ? "Metas encerradas, com o porquê e o que aprendeu" : "Metas encerradas ficam aqui, atingidas ou não"}</small></span><span class="seta">${ic("chevron-right")}</span></button>`;
+  return `<header class="topo">
+      <div class="topo-linha"><span class="bt-redondo vazio"></span>
+        <div class="tit"><b>Minhas metas</b><small>${plural(todas.length, "meta", "metas")} · ${nomeAno}</small></div>
+        <button class="bt-redondo" data-mural-topo aria-label="Mural de metas" style="font-size:18px">🏆</button></div>
+      ${segAnos(S.ano, "ano")}
+      <div class="cont4"><div><b>${andamento.length}</b><small>andamento</small></div><div><b>${atrasadas.length}</b><small>atrasadas</small></div><div><b>${concl.length}</b><small>concluídas</small></div><div><b>${desist.length}</b><small>desisti</small></div></div>
+    </header><main class="conteudo">${corpo}</main>`;
+}
+ligar.metas = () => {
+  $$("[data-ano]").forEach((b) => (b.onclick = () => { S.ano = b.dataset.ano === "todos" ? "todos" : Number(b.dataset.ano); S.filtro = "todas"; desenhar(); }));
+  $$("[data-filtro]").forEach((b) => (b.onclick = () => { S.filtro = b.dataset.filtro; desenhar(); }));
+  $$("[data-meta]").forEach((b) => (b.onclick = () => telaMeta(b.dataset.meta)));
+  $$("[data-nova-meta]").forEach((b) => (b.onclick = () => escolherModelo()));
+  $("[data-mural]").onclick = $("[data-mural-topo]").onclick = () => abrirMural();
+  const on = $(".seg-anos .on"); if (on) on.scrollIntoView({ inline: "center", block: "nearest" });
+};
+
+/* ---------- RELATÓRIO DAS METAS (3.1) ---------- */
+function telaRelatorios() {
+  if (S.relAno == null) S.relAno = new Date().getFullYear();
+  const todas = doAnoSel(S.relAno), ativas = todas.filter(ativa);
+  const andamento = ativas.filter((m) => !progresso(m).completa), atrasadas = andamento.filter(metaAtrasada);
+  const concl = todas.filter(metaConcluida), desist = todas.filter((m) => m.encerrada && m.encerrada.status === "desisti"), naoAt = todas.filter((m) => m.encerrada && m.encerrada.status === "nao");
+  const enc = concl.length + desist.length + naoAt.length, taxa = enc ? Math.round((concl.length / enc) * 100) : null;
+  const nomeAno = S.relAno === "todos" ? "em todos os anos" : `em ${S.relAno}`;
+  const linha = (m, sub, val, cls = "") => `<button class="rl" data-meta="${m.id}"><span class="rl-e" style="background:${fundoEmoji(m)}">${emojiMeta(m)}</span><span class="rl-m"><b>${esc(m.titulo)}</b><small>${esc(sub)}</small></span><span class="rl-v ${cls}">${esc(val)}</span></button>`;
+  const cartao = (tit, l, vazio) => `<section class="bloco"><div class="bloco-cab"><b>${tit}</b><span>${l.length}</span></div>${l.length ? l.join("") : `<p class="dica" style="margin:0">${vazio}</p>`}</section>`;
+  const dc = (m) => (m.encerrada ? m.encerrada.data : dataConclusao(m)) || "";
+  const corpo = `<div class="big4">
+      <div class="bn" style="background:#E6E7FA;color:#3A3FBF"><b>${todas.length}</b><span>Criadas</span><small>${nomeAno}</small></div>
+      <div class="bn" style="background:#DDF2E6;color:#17663F"><b>${concl.length}</b><span>Concluídas</span><small>atingidas</small></div>
+      <div class="bn" style="background:#FBE3E1;color:#A1261D"><b>${atrasadas.length}</b><span>Atrasadas</span><small>fora do ritmo ou do prazo</small></div>
+      <div class="bn" style="background:#EDEDF2;color:#444"><b>${desist.length}</b><span>Desisti</span><small>${naoAt.length ? `+${plural(naoAt.length, "não atingida", "não atingidas")}` : "nenhuma não atingida"}</small></div></div>
+    <div class="taxa"><span>Em andamento<small>${andamento.length - atrasadas.length} no ritmo · ${atrasadas.length} ${atrasadas.length === 1 ? "atrasada" : "atrasadas"}</small></span><b>${andamento.length}</b></div>
+    <div class="taxa"><span>Taxa de sucesso<small>${enc ? `${concl.length} concluídas de ${enc} encerradas` : "aparece quando alguma meta terminar"}</small></span><b>${taxa == null ? "—" : taxa + "%"}</b></div>
+    ${cartao("⚠️ Atrasadas", atrasadas.map((m) => { const a = infoAtraso(m); return linha(m, a.txt, a.val, "ruim"); }), "Nenhuma meta atrasada. 👏")}
+    ${cartao("🎯 No ritmo", andamento.filter((m) => !metaAtrasada(m)).sort((x, y) => x.prazo.localeCompare(y.prazo)).map((m) => linha(m, `${progresso(m).rot} · ${textoPrazo(m)}`, `${Math.round(progresso(m).pct * 100)}%`)), "Nenhuma meta no ritmo agora.")}
+    ${cartao("🏆 Concluídas", concl.sort((x, y) => dc(y).localeCompare(dc(x))).map((m) => linha(m, dc(m) ? `concluída em ${dataBR(dc(m))}` : "concluída", "✓", "ok")), "Nenhuma concluída ainda. A primeira vem aí!")}
+    ${cartao("🏳️ Desistências e não atingidas", [...desist, ...naoAt].sort((x, y) => y.encerrada.data.localeCompare(x.encerrada.data)).map((m) => linha(m, m.encerrada.porque ? `Por quê: ${m.encerrada.porque}` : ENC[m.encerrada.status].rot, dataCurta(m.encerrada.data))), "Nenhuma.")}`;
+  return `<header class="topo"><div class="topo-linha"><span class="bt-redondo vazio"></span><div class="tit"><b>Relatório das metas</b><small>atualizado hoje</small></div><span class="bt-redondo vazio"></span></div>
+    ${segAnos(S.relAno, "rel-ano")}</header><main class="conteudo" style="padding-top:12px">${corpo}</main>`;
+}
+ligar.relatorios = () => {
+  $$("[data-rel-ano]").forEach((b) => (b.onclick = () => { S.relAno = b.dataset.relAno === "todos" ? "todos" : Number(b.dataset.relAno); desenhar(); }));
+  $$("[data-meta]").forEach((b) => (b.onclick = () => telaMeta(b.dataset.meta)));
+  const on = $(".seg-anos .on"); if (on) on.scrollIntoView({ inline: "center", block: "nearest" });
+};
+
+/* ---------- ETAPAS (3.1): data num toque, arrastar e editar ---------- */
+function blocoEtapas(m) {
+  const pe = proximaEtapa(m), h = hoje(), feitas = m.etapas.filter((e) => e.feito).length;
+  return `<section class="bloco" data-bloco-etapas><div class="bloco-cab"><b>${ic("list-checks")} Etapas</b><span>${feitas}/${m.etapas.length}</span></div>
+    <div data-lista-etapas>${m.etapas.length ? m.etapas.map((e) => { const atr = !e.feito && e.prazo && e.prazo < h;
+      const chip = e.feito ? `<span class="dt ok">✓ ${e.feitoEm ? dataCurta(e.feitoEm) : "feita"}</span>`
+        : `<label class="dt${atr ? " late" : e.prazo ? "" : " sem"}">${e.prazo ? `📅 ${dataCurta(e.prazo)}${atr ? " · atrasada" : ""}` : "＋ data"}<input type="date" data-data-etapa="${e.id}" value="${e.prazo || ""}" aria-label="Data da etapa ${esc(e.texto)}"></label>`;
+      return `<div class="etr${e.feito ? " feito" : ""}${e === pe ? " atual" : ""}" data-et-row="${e.id}"><span class="hand" data-arrastar aria-label="Arrastar para mudar a ordem">☰</span>
+        <button class="marca" data-etapa="${e.id}" aria-label="${e.feito ? "Desmarcar etapa" : "Marcar etapa como feita"}"><i>${e.feito ? ic("check") : ""}</i></button>
+        <button class="et-m" data-edit-etapa="${e.id}"><span class="et-txt">${esc(e.texto)}</span>${e.nota ? `<small>${esc(e.nota)}</small>` : ""}</button>
+        ${chip}<button class="rm" data-menu-etapa="${e.id}" aria-label="Opções da etapa">${ic("ellipsis-vertical")}</button></div>`; }).join("")
+      : `<p class="dica" style="margin:0 0 8px">Nenhuma etapa ainda. Divida a meta em passos menores, cada um com uma data. Ex.: ler o edital, fazer simulado.</p>`}</div>
+    <form class="addet" data-add-etapa><div class="addet-l"><input name="t" maxlength="120" placeholder="Nova etapa…" required aria-label="Nova etapa"><label class="addet-d"><span data-addet-txt>📅 data</span><input name="d" type="date" aria-label="Data da etapa"></label></div>
+      <button class="btn preto">${ic("plus")} Adicionar etapa</button></form></section>`;
+}
+function ligarEtapas(el, m, de_novo) {
+  $$("[data-data-etapa]", el).forEach((inp) => {
+    inp.onclick = (ev) => { ev.stopPropagation(); try { inp.showPicker(); } catch (_) {} };
+    inp.onchange = () => { const e = m.etapas.find((x) => x.id === inp.dataset.dataEtapa); e.prazo = inp.value || null; gravar(); de_novo(); aviso(e.prazo ? `Etapa para ${dataBR(e.prazo)}` : "Data tirada"); };
+  });
+  $$("[data-edit-etapa]", el).forEach((b) => (b.onclick = () => editarEtapa(m, m.etapas.find((x) => x.id === b.dataset.editEtapa))));
+  const fe = $("[data-add-etapa]", el);
+  if (fe) {
+    const t = $("[data-addet-txt]", fe);
+    fe.d.onclick = () => { try { fe.d.showPicker(); } catch (_) {} };
+    fe.d.onchange = () => { t.textContent = fe.d.value ? `📅 ${dataCurta(fe.d.value)}` : "📅 data"; t.parentNode.classList.toggle("com", !!fe.d.value); };
+    fe.onsubmit = (ev) => {
+      ev.preventDefault(); const tx = fe.t.value.trim(); if (!tx) return;
+      m.etapas.push({ id: novoId(), texto: tx, prazo: fe.d.value || null, feito: false }); gravar(); de_novo();
+      setTimeout(() => { const i = $(".camada:last-child [data-add-etapa] input[name=t]"); if (i) i.focus(); }, 30);
+    };
+  }
+  // arrastar pelo ☰ para mudar a ordem
+  const lista = $("[data-lista-etapas]", el); if (!lista) return;
+  $$("[data-arrastar]", lista).forEach((h) => (h.onpointerdown = (ev) => {
+    ev.preventDefault(); const row = h.closest(".etr"), rows = $$(".etr", lista), ini = rows.indexOf(row), alt = row.offsetHeight, y0 = ev.clientY;
+    let alvo = ini; row.classList.add("arrastando"); h.setPointerCapture(ev.pointerId);
+    h.onpointermove = (e2) => {
+      const dy = e2.clientY - y0; row.style.transform = `translateY(${dy}px)`;
+      alvo = Math.max(0, Math.min(rows.length - 1, ini + Math.round(dy / alt)));
+      rows.forEach((r, i) => { if (r === row) return; const s = i > ini && i <= alvo ? -alt : i < ini && i >= alvo ? alt : 0; r.style.transform = s ? `translateY(${s}px)` : ""; });
+    };
+    h.onpointerup = h.onpointercancel = () => {
+      h.onpointermove = h.onpointerup = h.onpointercancel = null; rows.forEach((r) => (r.style.transform = "")); row.classList.remove("arrastando");
+      if (alvo !== ini) { const [e] = m.etapas.splice(ini, 1); m.etapas.splice(alvo, 0, e); gravar(); de_novo(); }
+    };
+  }));
+}
+function editarEtapa(m, e) {
+  if (!e) return;
+  const i = m.etapas.indexOf(e);
+  const el = abrirCamada(`<h2>Editar etapa</h2><form data-f>
+    <label>Nome da etapa<input name="t" maxlength="120" required value="${esc(e.texto)}"></label>
+    <span class="rot">Fazer até</span><div class="dois-data"><input type="date" name="d" value="${e.prazo || ""}" aria-label="Fazer até"><button type="button" class="btn leve" data-sem-data>Sem data</button></div>
+    <div class="atalhos-data">${[["7", "+1 semana"], ["15", "+15 dias"], ["30", "+1 mês"], ["fim", "Fim do prazo"]].map(([k, n]) => `<button type="button" data-atd="${k}">${n}</button>`).join("")}</div>
+    <label>Observação (opcional)<textarea name="n" rows="3" maxlength="500" placeholder="Ex.: 20 questões por dia, foco em custos">${esc(e.nota)}</textarea></label>
+    <label class="marcar-linha"><input type="checkbox" name="feito" ${e.feito ? "checked" : ""}> Etapa concluída</label>
+    <span class="rot">Posição (${i + 1} de ${m.etapas.length})</span><div class="dois-bt"><button type="button" class="btn leve" data-mover="-1" ${i ? "" : "disabled"}>⬆ Subir</button><button type="button" class="btn leve" data-mover="1" ${i < m.etapas.length - 1 ? "" : "disabled"}>⬇ Descer</button></div>
+    <div class="botoes"><button class="btn preto">${ic("check")} Salvar</button><button type="button" class="btn perigo" data-excluir>${ic("trash")} Excluir etapa</button></div></form>`, { aoFechar: refrescar });
+  const f = $("[data-f]", el);
+  $("[data-sem-data]", el).onclick = () => { f.d.value = ""; };
+  $$("[data-atd]", el).forEach((b) => (b.onclick = () => { const k = b.dataset.atd; f.d.value = k === "fim" ? m.prazo : somaDias(f.d.value && f.d.value > hoje() ? f.d.value : hoje(), Number(k)); }));
+  $$("[data-mover]", el).forEach((b) => (b.onclick = () => { const j = m.etapas.indexOf(e), k = j + Number(b.dataset.mover); if (k < 0 || k >= m.etapas.length) return; m.etapas.splice(j, 1); m.etapas.splice(k, 0, e); gravar(); fechar(1, () => editarEtapa(m, e)); aviso(Number(b.dataset.mover) < 0 ? "Etapa subiu" : "Etapa desceu"); }));
+  f.onsubmit = (ev) => {
+    ev.preventDefault(); const t = f.t.value.trim(); if (!t) return;
+    Object.assign(e, { texto: t, prazo: f.d.value || null, nota: f.n.value.trim() });
+    if (f.feito.checked && !e.feito) e.feitoEm = hoje(); if (!f.feito.checked) delete e.feitoEm;
+    e.feito = f.feito.checked; gravar(); fechar(); aviso("Etapa atualizada");
+  };
+  armar($("[data-excluir]", el), () => { m.etapas = m.etapas.filter((x) => x.id !== e.id); gravar(); fechar(); aviso("Etapa excluída"); });
 }
 
 /* ---------- RELATÓRIOS ---------- */
@@ -1517,97 +1646,6 @@ function conquistas(ini, fim) {
   for (const x of S.d.historicoCompras) if (noPer(x.data)) ev.push({ d: x.data, ic: "shopping-bag", t: `Comprou ${x.nome}` });
   return ev.sort((a, b) => b.d.localeCompare(a.d));
 }
-function telaRelatorios() {
-  const { modo } = S.rel, { ini, fim } = periodo();
-  const nomePer = modo === "semana" ? "semana" : modo === "mes" ? "mês" : "ano";
-  const naPer = modo === "semana" ? "na semana" : modo === "mes" ? "no mês" : "no ano";
-  const ehAtual = ini <= hoje() && hoje() <= fim;
-  // ----- afazeres -----
-  const dias = diasDoPeriodo(), passados = dias.filter((d) => !d.futuro);
-  const total = passados.reduce((s, d) => s + d.total, 0), feitos = passados.reduce((s, d) => s + d.feitos, 0);
-  const pct = total ? feitos / total : 0, perfeitos = passados.filter((d) => d.total && d.feitos === d.total).length;
-  const refAnt = modo === "semana" ? somaDias(S.rel.ref, -7) : modo === "mes" ? isoDe(new Date(dataDe(ini).getFullYear(), dataDe(ini).getMonth() - 1, 1)) : `${Number(ini.slice(0, 4)) - 1}-01-01`;
-  const ant = diasDoPeriodo(refAnt).filter((d) => !d.futuro), tAnt = ant.reduce((s, d) => s + d.total, 0), fAnt = ant.reduce((s, d) => s + d.feitos, 0);
-  const dif = total && tAnt ? Math.round((pct - fAnt / tAnt) * 100) : null;
-  const seq = sequenciaAtual();
-  // hábitos: afazeres que se repetem, com % no período
-  const habitos = S.d.afazeres.filter((a) => a.repete !== "nao").map((a) => {
-    const ds = passados.filter((d) => (d.lista || []).includes(a));
-    return { a, ds, n: ds.length, f: ds.filter((d) => a.feitos[d.iso]).length };
-  }).filter((h) => h.n).sort((x, y) => y.n - x.n || y.f / y.n - x.f / x.n).slice(0, 4);
-  // ----- metas -----
-  const metasAbertas = S.d.metas.filter((m) => !m.encerrada && !progresso(m).completa && m.prazo >= ini && (m.inicio <= fim || planosDe("meta", m.id).length));
-  const ritmos = metasAbertas.map((m) => ({ m, r: ritmoMeta(m) }));
-  const ord = { ruim: 0, amar: 1, bom: 2, neutro: 3, ok: 4 };
-  ritmos.sort((x, y) => ord[x.r.cls] - ord[y.r.cls] || x.m.prazo.localeCompare(y.m.prazo));
-  const concluidasPer = S.d.metas.filter((m) => { const dc = m.encerrada ? (m.encerrada.status === "atingida" ? m.encerrada.data : null) : dataConclusao(m); return dc && dc >= ini && dc <= fim; });
-  const naoPer = S.d.metas.filter((m) => m.encerrada && m.encerrada.status !== "atingida" && m.encerrada.data >= ini && m.encerrada.data <= fim).length;
-  const cont = { ok: 0, bom: 0, ruim: 0 }; ritmos.forEach(({ r }) => { if (r.cls === "ruim") cont.ruim++; else if (r.cls === "ok" || r.cls === "bom") cont.bom++; });
-  // ----- compras -----
-  const noPer = (x) => x && x >= ini && x <= fim;
-  const comprados = [...S.d.compras.filter((x) => x.comprado && noPer(x.compradoEm)).map((x) => totalCompra(x)), ...S.d.historicoCompras.filter((x) => noPer(x.data)).map((x) => x.valor)];
-  const gasto = comprados.reduce((s, v) => s + v, 0);
-  const pend = S.d.compras.filter((x) => !x.comprado), pendTot = pend.reduce((s, x) => s + totalCompra(x), 0);
-  const planejadas = pend.filter((x) => totalCompra(x) && (guardadoCompra(x) || planosDe("compra", x.id).length || x.prazo)).slice(0, 3);
-  const guardadoPer = S.d.compras.reduce((s, x) => s + (x.regs || []).filter((r) => noPer(r.data)).reduce((t, r) => t + r.valor, 0), 0);
-  // ----- frase de resumo -----
-  const frases = [];
-  if (total) frases.push(`Você fez <b>${Math.round(pct * 100)}%</b> dos afazeres ${naPer}${dif !== null && dif !== 0 ? `, <b>${Math.abs(dif)} pontos ${dif > 0 ? "a mais" : "a menos"}</b> que ${modo === "semana" ? "na semana passada" : modo === "mes" ? "no mês passado" : "no ano passado"}` : ""}.`);
-  const atras = ritmos.filter(({ r }) => r.cls === "ruim");
-  if (atras.length) frases.push(`Atenção: <b>${esc(atras[0].m.titulo)}</b> ${atras[0].r.d < 0 ? "passou do prazo" : "está atrasada"}${atras.length > 1 ? ` (e mais ${atras.length - 1})` : ""}.`);
-  else if (ritmos.length) frases.push("Suas metas estão no ritmo. 👏");
-  if (concluidasPer.length) frases.push(`${concluidasPer.length === 1 ? "1 meta concluída" : concluidasPer.length + " metas concluídas"} ${naPer}! 🎉`);
-  const proxCompra = planejadas.find((x) => guardadoCompra(x) < totalCompra(x));
-  if (proxCompra) frases.push(`Faltam <b>${fmtR(totalCompra(proxCompra) - guardadoCompra(proxCompra))}</b> para comprar ${esc(proxCompra.nome)}.`);
-  const eventos = conquistas(ini, fim).slice(0, 5);
-
-  let corpo = "";
-  // AFAZERES
-  corpo += `<section class="rel-bloco"><h3>${ic("calendar")} Afazeres</h3>
-    <div class="rel-tres">
-      <div><b>${total ? Math.round(pct * 100) + "%" : "—"}</b><span>feitos${dif ? ` <em class="${dif > 0 ? "sobe" : "desce"}">${dif > 0 ? "▲" : "▼"}${Math.abs(dif)}</em>` : ""}</span></div>
-      <div><b>${seq ? "🔥 " + seq : "0"}</b><span>${seq === 1 ? "dia seguido" : "dias seguidos"} com tudo feito</span></div>
-      <div><b>${perfeitos}</b><span>${perfeitos === 1 ? "dia perfeito" : "dias perfeitos"} ${naPer}</span></div>
-    </div>
-    ${total ? (modo === "semana" ? graficoSemana(dias) : modo === "mes" ? graficoMes(dias) : graficoAno(dias)) : `<p class="rel-vazio">Nenhum afazer ${naPer}.</p>`}
-    ${habitos.length ? `<h4>Hábitos</h4>${habitos.map(({ a, ds, n, f }) => { const pc = f / n; return `<div class="hab"><div class="hab-l1"><span>${esc(a.titulo)}</span><span class="chip ${pc >= 0.8 ? "ok" : pc >= 0.5 ? "amar" : "ruim"}">${Math.round(pc * 100)}%</span></div>
-      ${modo !== "ano" ? `<div class="pontos">${ds.map((d) => `<i class="${a.feitos[d.iso] ? "f" : "x"}"></i>`).join("")}</div>` : ""}<small>${f} de ${n} ${n === 1 ? "vez" : "vezes"}</small></div>`; }).join("")}` : ""}
-  </section>`;
-  // METAS
-  corpo += `<section class="rel-bloco"><h3>${ic("target")} Metas</h3>
-    ${ritmos.length || concluidasPer.length ? `<div class="rel-chips"><span class="chip bom">${cont.bom} no ritmo</span><span class="chip ruim">${cont.ruim} ${cont.ruim === 1 ? "atrasada" : "atrasadas"}</span><span class="chip ok">${concluidasPer.length} ${concluidasPer.length === 1 ? "concluída" : "concluídas"} ${naPer}</span>${naoPer ? `<span class="chip neutro">${naoPer} encerrada${naoPer > 1 ? "s" : ""} sem atingir</span>` : ""}</div>` : ""}
-    ${ritmos.length ? ritmos.slice(0, 6).map(({ m, r }) => `<button class="ritmo" data-meta-rel="${m.id}" style="--cc:${cat(m.cat).cor}">
-      <span class="ritmo-l1"><b>${esc(m.titulo)}</b><span class="chip ${r.cls}">${r.st}</span></span>
-      <span class="ritmo-barra"><i style="width:${(r.p.pct * 100).toFixed(1)}%"></i>${r.esp > 0 && r.esp < 1 && m.tipo !== "simples" ? `<em style="left:${(r.esp * 100).toFixed(1)}%"></em>` : ""}</span>
-      <small>${esc(r.p.rot)} · ${textoPrazo(m)}${r.prev ? `<br><b>${esc(r.prev)}</b>` : ""}</small></button>`).join("") : `<p class="rel-vazio">Nenhuma meta em andamento.</p>`}
-    ${ritmos.length > 6 ? `<p class="rel-nota">e mais ${ritmos.length - 6} na aba Metas.</p>` : ""}
-  </section>`;
-  // COMPRAS
-  corpo += `<section class="rel-bloco"><h3>${ic("shopping-cart")} Compras</h3>
-    <div class="rel-dois">
-      <div><span>Comprado ${naPer}</span><b class="num">${fmtR(gasto)}</b><small>${comprados.length} ${comprados.length === 1 ? "item" : "itens"}</small></div>
-      <div><span>Ainda para comprar</span><b class="num">${fmtR(pendTot)}</b><small>${pend.length} ${pend.length === 1 ? "item" : "itens"}${guardadoPer ? ` · ${fmtR(guardadoPer)} guardados ${naPer}` : ""}</small></div></div>
-    ${planejadas.length ? `<h4>Planejadas</h4>${planejadas.map((x) => { const g = guardadoCompra(x), t = totalCompra(x); return `<div class="plan-c"><div class="hab-l1"><span>${esc(x.nome)}</span><small>${x.prazo ? "até " + dataCurta(x.prazo) : ""}</small></div><span class="mini-trilho"><i style="width:${Math.min(100, (g / t) * 100).toFixed(1)}%"></i></span><small>${fmtR(g)} de ${fmtR(t)} guardados${g >= t ? " · pronto para comprar!" : ""}</small></div>`; }).join("")}` : ""}
-    <button class="btn leve" data-ver-compras style="margin-top:12px">${ic("shopping-cart")} Ver lista de compras</button></section>`;
-  // CONQUISTAS
-  if (eventos.length) corpo += `<section class="rel-bloco"><h3>${ic("trophy")} Conquistas ${naPer}</h3><div class="conq">${eventos.map((e) => `<div>${ic(e.ic)}<span>${esc(e.t)}</span><small>${dataCurta(e.d)}</small></div>`).join("")}</div></section>`;
-
-  const modos = [["semana", "Semana"], ["mes", "Mês"], ["ano", "Ano"]];
-  return `<header class="topo">
-      <div class="topo-linha"><button class="bt-redondo" data-per="-1" aria-label="Período anterior">${ic("chevron-left")}</button>
-        <div class="tit"><b>Relatórios</b><small>${rotuloPeriodo()}${ehAtual ? "" : ` · <u data-per-atual>atual</u>`}</small></div>
-        <button class="bt-redondo" data-per="1" aria-label="Próximo período">${ic("chevron-right")}</button></div>
-      <div class="alternar">${modos.map(([k, v]) => `<button data-modo="${k}" class="${modo === k ? "ativo" : ""}">${v}</button>`).join("")}</div>
-      <div class="rel-frase">${frases.length ? frases.join(" ") : `Ainda não há dados ${naPer === "no ano" ? "neste ano" : naPer === "no mês" ? "neste mês" : "nesta semana"}.`}</div>
-    </header><main class="conteudo">${corpo}</main>`;
-}
-ligar.relatorios = () => {
-  $$("[data-per]").forEach((b) => (b.onclick = () => { moverPeriodo(Number(b.dataset.per)); desenhar(); }));
-  const at = $("[data-per-atual]"); if (at) at.onclick = () => { S.rel.ref = hoje(); desenhar(); };
-  $$("[data-modo]").forEach((b) => (b.onclick = () => { S.rel.modo = b.dataset.modo; desenhar(); }));
-  $$("[data-meta-rel]").forEach((b) => (b.onclick = () => telaMeta(b.dataset.metaRel)));
-  const vc = $("[data-ver-compras]"); if (vc) vc.onclick = () => abrirCompras();
-};
 
 /* ---------- AJUSTES ---------- */
 function telaAjustes() {
@@ -1821,13 +1859,14 @@ function editarMeta(m, substituir = false, pre = {}) {
   const modKey = m ? m.modelo : copia ? copia.modelo : pre.modelo || "personalizada";
   const M = modeloDe({ modelo: modKey });
   const base = m || copia || {};
-  const anoIni = m ? m.ano : S.ano || anoPadrao();
+  const anoIni = m ? m.ano : typeof S.ano === "number" ? S.ano : anoPadrao();
   const catNome = S.d.cats.find((x) => x.nome === M.cat);
   const e = {
     cat: base.cat || (M.catId && S.d.cats.some((x) => x.id === M.catId) ? M.catId : catNome ? catNome.id : S.d.cats[0]?.id),
     tipo: base.tipo || M.tipo || "etapas",
     prazoTipo: m ? m.prazoTipo : M.prazoData ? "data" : "ano",
     etapas: !novo ? [] : (copia ? fracoesEtapas(copia) : M.etapas || []).map(([texto, f]) => ({ texto, f, on: true })),
+    emoji: base.emoji || EMO_MOD[modKey] || M.emoji || "🎯",
   };
   const alvoTxt = base.alvo && base.tipo !== "simples" && base.tipo !== "etapas" ? (base.tipo === "valor" ? paraCampo(base.alvo / 100) : paraCampo(base.alvo)) : "";
   const paiAtual = m ? m.pai : pre.pai || (copia ? copia.pai : null);
@@ -1838,6 +1877,7 @@ function editarMeta(m, substituir = false, pre = {}) {
     ${novo ? `<button type="button" class="modelo-chip" data-trocar>${ic(M.ic)} ${esc(M.nome)} <small>trocar</small></button>` : ""}
     <form data-f>
       <label>Meta<input name="titulo" maxlength="120" required value="${esc(base.titulo)}" placeholder="${esc(M.ph || "Ex.: Ler 12 livros")}"></label>
+      <span class="rot">Ícone da meta</span><div class="emo-linha"><span class="emo-atual" data-emo-atual>${e.emoji}</span><div class="grade-emo">${EMOJIS.map((x) => `<button type="button" data-emo="${x}" class="${x === e.emoji ? "sel" : ""}">${x}</button>`).join("")}</div></div>
       <span class="rot">Como medir</span><div class="seletor" style="--n:5;margin-bottom:8px">${Object.entries(TIPOS).map(([k, v]) => `<button type="button" data-tipo="${k}" class="${k === e.tipo ? "sel" : ""}">${v}</button>`).join("")}</div>
       <p class="dica" data-dica-tipo></p>
       <div class="dois" data-alvo-linha><label><span data-rot-alvo>Quantidade</span><input name="alvo" inputmode="decimal" value="${alvoTxt}"></label>
@@ -1868,14 +1908,16 @@ function editarMeta(m, substituir = false, pre = {}) {
   const roteiro = () => {
     const box = $("[data-roteiro]", el); if (!novo) { box.hidden = true; return; }
     const pz = prazoAtual(), ini = inicioEtapas(), tot = pz && pz > ini ? diffDias(ini, pz) : 0;
-    box.innerHTML = `<span class="rot">Etapas${e.etapas.length && !copia ? " sugeridas" : ""}${pz ? ` · até ${dataBR(pz)}` : ""}</span>
-      <div class="roteiro">${e.etapas.map((x, i) => `<label class="rt-l"><input type="checkbox" data-rt="${i}" ${x.on ? "checked" : ""}><span>${esc(x.texto)}</span><small>${tot && x.f != null ? dataCurta(somaDias(ini, Math.round(x.f * tot))) : "sem data"}</small></label>`).join("") || `<p class="dica" style="margin:0 0 6px">Adicione os passos da sua meta. Dá para mudar tudo depois.</p>`}
-        <div class="add-linha" style="padding:8px 0 0"><input data-rt-novo maxlength="120" placeholder="Adicionar etapa…" aria-label="Nova etapa"><button type="button" class="btn preto" data-rt-add aria-label="Adicionar etapa">${ic("plus")}</button></div>
-        ${!pz ? `<p class="dica" style="margin:8px 0 0">Escolha o prazo para o app distribuir as datas das etapas.</p>` : ""}</div>`;
-    $$("[data-rt]", box).forEach((cb) => (cb.onchange = () => { e.etapas[Number(cb.dataset.rt)].on = cb.checked; }));
-    const inp = $("[data-rt-novo]", box), add = () => { const t = inp.value.trim(); if (!t) return; e.etapas.push({ texto: t, f: null, on: true }); roteiro(); const n = $("[data-rt-novo]", el); n && n.focus(); };
-    $("[data-rt-add]", box).onclick = add;
-    inp.onkeydown = (ev) => { if (ev.key === "Enter") { ev.preventDefault(); add(); } };
+    const dataDa = (x) => x.d !== undefined ? x.d : tot && x.f != null ? somaDias(ini, Math.round(x.f * tot)) : "";
+    box.innerHTML = `<span class="rot rot-rt"><span>Etapas${e.etapas.length && !copia ? " (sugeridas, pode editar tudo)" : ""}</span>${e.etapas.length && pz ? `<button type="button" data-rt-refazer>Refazer datas</button>` : ""}</span>
+      <div class="roteiro">${e.etapas.map((x, i) => `<div class="rtr"><input class="rt-in" data-rt-t="${i}" maxlength="120" value="${esc(x.texto)}" placeholder="Nome da etapa" aria-label="Etapa ${i + 1}"><input type="date" class="rt-d" data-rt-d="${i}" value="${dataDa(x)}" aria-label="Data da etapa ${i + 1}"><button type="button" class="rt-x" data-rt-x="${i}" aria-label="Tirar etapa">✕</button></div>`).join("") || `<p class="dica" style="margin:6px 0">Adicione os passos da sua meta. Ex.: ler o edital, fazer simulado.</p>`}
+        <button type="button" class="rt-add" data-rt-add>＋ Adicionar outra etapa</button>
+        ${!pz ? `<p class="dica" style="margin:8px 0 4px">Escolha o prazo para o app sugerir as datas das etapas.</p>` : ""}</div>`;
+    $$("[data-rt-t]", box).forEach((inp) => (inp.oninput = () => { e.etapas[Number(inp.dataset.rtT)].texto = inp.value; }));
+    $$("[data-rt-d]", box).forEach((inp) => (inp.onchange = () => { e.etapas[Number(inp.dataset.rtD)].d = inp.value; }));
+    $$("[data-rt-x]", box).forEach((b) => (b.onclick = () => { e.etapas.splice(Number(b.dataset.rtX), 1); roteiro(); }));
+    $("[data-rt-add]", box).onclick = () => { e.etapas.push({ texto: "", f: null, on: true, d: "" }); roteiro(); const l = $$("[data-rt-t]", box).pop(); if (l) l.focus(); };
+    const rf = $("[data-rt-refazer]", box); if (rf) rf.onclick = () => { const n = e.etapas.length; e.etapas.forEach((x, i) => { delete x.d; if (x.f == null) x.f = (i + 1) / (n + 1); }); roteiro(); aviso("Datas distribuídas até o prazo"); };
   };
   const tipo = () => {
     const t = e.tipo;
@@ -1901,6 +1943,7 @@ function editarMeta(m, substituir = false, pre = {}) {
   f.ano.oninput = prazoUI; f.prazo.onchange = roteiro; prazoUI();
   const cr = f.criarRotina; if (cr) cr.onchange = () => { $("[data-rot-campos]", el).hidden = !cr.checked; };
   ligarGradeCat(el, e);
+  $$("[data-emo]", el).forEach((b) => (b.onclick = () => { e.emoji = b.dataset.emo; $("[data-emo-atual]", el).textContent = e.emoji; $$("[data-emo]", el).forEach((y) => y.classList.toggle("sel", y === b)); }));
   f.onsubmit = (ev) => {
     ev.preventDefault();
     const t = e.tipo, titulo = f.titulo.value.trim(); if (!titulo) return;
@@ -1912,12 +1955,12 @@ function editarMeta(m, substituir = false, pre = {}) {
     const c = t === "valor" ? 0 : lerCentavos(f.custo.value);
     const paiSel = f.pai ? f.pai.value || null : paiAtual || null;
     const dados = { titulo, tipo: t, alvo, unidade: t === "valor" || t === "simples" || t === "etapas" ? "" : f.unidade.value.trim(), medida: t === "lista" ? f.medida.value.trim() : "", ano, prazo, prazoTipo: e.prazoTipo, cat: e.cat,
-      motivo: f.motivo.value.trim(), recompensa: f.recompensa.value.trim(), custo: Number.isFinite(c) && c > 0 ? c : 0, pai: paiSel };
+      motivo: f.motivo.value.trim(), recompensa: f.recompensa.value.trim(), custo: Number.isFinite(c) && c > 0 ? c : 0, pai: paiSel, emoji: e.emoji };
     const iniAno = `${ano}-01-01`, inicioNovo = e.prazoTipo === "ano" ? (hoje() > iniAno && hoje() < prazo ? hoje() : iniAno) : (hoje() < prazo ? hoje() : somaDias(prazo, -30));
     if (novo) {
       const ini = inicioEtapas(), tot = prazo > ini ? diffDias(ini, prazo) : 0;
       const meta = { id: novoId(), itens: [], regs: [], feita: false, inicio: inicioNovo, criadaEm: hoje(), modelo: modKey, diario: [], eventos: [], custoRegs: [], foco: !!(f.foco && f.foco.checked && focos < 3), ...dados,
-        etapas: e.etapas.filter((x) => x.on).map((x) => ({ id: novoId(), texto: x.texto, prazo: tot && x.f != null ? somaDias(ini, Math.round(x.f * tot)) : null, feito: false })) };
+        etapas: e.etapas.filter((x) => x.on && x.texto.trim()).map((x) => ({ id: novoId(), texto: x.texto.trim(), prazo: (x.d !== undefined ? x.d : tot && x.f != null ? somaDias(ini, Math.round(x.f * tot)) : "") || null, feito: false })) };
       S.d.metas.push(meta);
       if (rot && f.criarRotina.checked) {
         const rep = f.rotRepete.value; let data = ini;
