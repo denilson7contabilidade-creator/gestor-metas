@@ -2,7 +2,7 @@
 /* Gestor de Metas — app instalável, dados guardados só no aparelho.
    Família: Gestor de Finanças (mesmo endereço, pastas vizinhas). */
 
-const VERSAO_APP = "2.1";
+const VERSAO_APP = "3.0";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -59,15 +59,16 @@ function categoriasPadrao() {
     ["Casa", "house", 4], ["Trabalho", "briefcase", 10], ["Estudos", "graduation-cap", 8],
   ].map(([nome, icone, c]) => ({ id: novoId(), nome, icone, cor: CORES_CAT[c] }));
 }
-const dadosNovos = () => ({ v: 1, cats: categoriasPadrao(), metas: [], afazeres: [], compras: [], historicoCompras: [], config: { resumo: "07:00", resumoAtivo: true, backupDias: 20, criadoEm: hoje() } });
+const dadosNovos = () => normalizar({ v: 1, cats: categoriasPadrao(), metas: [], afazeres: [], compras: [], historicoCompras: [], config: { resumo: "07:00", resumoAtivo: true, backupDias: 20, criadoEm: hoje() } });
 function normalizar(d) {
   d = d && typeof d === "object" ? d : {};
-  for (const k of ["cats", "metas", "afazeres", "compras", "historicoCompras"]) if (!Array.isArray(d[k])) d[k] = [];
+  for (const k of ["cats", "metas", "afazeres", "compras", "historicoCompras", "modelos"]) if (!Array.isArray(d[k])) d[k] = [];
   if (!d.cats.length) d.cats = categoriasPadrao();
   d.config = Object.assign({ resumo: "07:00", resumoAtivo: true, criadoEm: hoje() }, d.config || {});
   // versão 1.4 usava semanal/mensal; agora é "avisar depois de X dias" (padrão 20)
   if (d.config.backupDias == null) d.config.backupDias = d.config.backupFreq === "nunca" ? 0 : d.config.backupFreq === "mensal" ? 30 : 20;
   delete d.config.backupFreq;
+  d.config.revisao = Object.assign({ ativa: true, dia: 0 }, d.config.revisao || {});
   d.metas.forEach((m) => {
     m.itens ||= []; m.regs ||= [];
     // prazo (versão 2.0): metas antigas valem o ano todo
@@ -75,6 +76,10 @@ function normalizar(d) {
     m.prazoTipo ||= "data";
     if (!m.inicio) m.inicio = `${m.ano}-01-01`;
     m.itens.forEach((i) => { i.leituras ||= []; });
+    // versão 3.0: modelo, etapas, diário, eventos, custo
+    for (const k of ["etapas", "diario", "eventos", "custoRegs"]) if (!Array.isArray(m[k])) m[k] = [];
+    m.modelo ||= m.tipo === "lista" ? "leitura" : m.tipo === "valor" ? "dinheiro" : m.tipo === "numero" ? "habito" : "personalizada";
+    if (m.pai && !d.metas.some((x) => x.id === m.pai)) m.pai = null;
   });
   d.compras.forEach((x) => { x.regs ||= []; });
   d.afazeres.forEach((a) => { a.feitos ||= {}; a.repete ||= "nao"; if (a.aviso === undefined) a.aviso = a.hora ? 0 : null; });
@@ -98,7 +103,15 @@ function exemplos() {
   const mCorrida = { id: novoId(), titulo: "Correr 300 km", ano: anoAt, prazo: `${anoAt}-12-31`, prazoTipo: "ano", inicio: `${anoAt}-01-01`, cat: C("Saúde"), tipo: "numero", alvo: 300, unidade: "km", feita: false, itens: [],
     regs: [{ id: novoId(), valor: 120, nota: "Treinos até setembro", data: somaDias(h, -40) }, { id: novoId(), valor: 15, nota: "", data: somaDias(h, -6) }] };
   const mViagem = { id: novoId(), titulo: "Viagem de férias em família", ano, prazo: `${ano}-07-15`, prazoTipo: "data", inicio: h, cat: C("Família"), tipo: "simples", alvo: 1, unidade: "", feita: false, itens: [], regs: [] };
-  d.metas = [mLivros, mReserva, mCorrida, mViagem];
+  // metas da versão 3.0: prova (com etapas e diário) e cargo
+  const E = (texto, dd, feito) => ({ id: novoId(), texto, prazo: somaDias(h, dd), feito: !!feito, feitoEm: feito ? somaDias(h, dd) : null, nota: "" });
+  const mProva = { id: novoId(), titulo: "Passar no concurso da SEFAZ", ano: anoAt + 1, prazo: somaDias(h, 150), prazoTipo: "data", inicio: somaDias(h, -30), cat: C("Estudos"), tipo: "etapas", alvo: 1, unidade: "", feita: false, itens: [], regs: [], modelo: "prova", foco: true,
+    motivo: "Estabilidade e crescer na área fiscal", recompensa: "Um fim de semana na praia com a família", custo: 18000, custoRegs: [{ id: novoId(), valor: 9000, data: somaDias(h, -20), nota: "Inscrição" }], eventos: [], criadaEm: somaDias(h, -30),
+    etapas: [E("Ler o edital e montar o plano de estudos", -25, true), E("Terminar a teoria de Direito Tributário", 20), E("Resolver 500 questões da banca", 70), E("Fazer 3 simulados completos", 120), E("Revisão final", 145)],
+    diario: [{ id: novoId(), data: somaDias(h, -24), tipo: "vitoria", texto: "Edital lido e cronograma pronto!", criado: 1 }, { id: novoId(), data: somaDias(h, -3), tipo: "dificuldade", texto: "Semana corrida no trabalho, estudei só 2 dias.", criado: 2 }] };
+  const mCargo = { id: novoId(), titulo: "Subir para Analista Fiscal Sênior", ano: anoAt + 1, prazo: `${anoAt + 1}-12-31`, prazoTipo: "ano", inicio: h, cat: C("Trabalho"), tipo: "etapas", alvo: 1, unidade: "", feita: false, itens: [], regs: [], modelo: "cargo", foco: true,
+    motivo: "Reconhecimento e salário maior", recompensa: "", custo: 0, custoRegs: [], eventos: [], criadaEm: h, etapas: [E("Conversar com o gestor sobre o que falta", 30), E("Concluir curso de Reforma Tributária", 120), E("Assumir um projeto de destaque", 200)], diario: [] };
+  d.metas = [mProva, mCargo, mLivros, mReserva, mCorrida, mViagem];
   const tenis = { id: novoId(), nome: "Tênis de corrida", qtd: 1, preco: 35000, cat: C("Saúde"), nota: "", comprado: false, prazo: somaDias(h, 45), regs: [{ id: novoId(), valor: 10000, data: somaDias(h, -7), nota: "Guardado" }] };
   d.compras = [tenis,
     { id: novoId(), nome: "Mochila escolar", qtd: 1, preco: 18000, cat: C("Família"), nota: "Antes da volta às aulas", comprado: false, regs: [] },
@@ -118,7 +131,7 @@ function exemplos() {
     if (w >= 1 && w <= 5 && i % 4 !== 0) d.afazeres[0].feitos[dia] = true;
   }
   for (const dia of [somaDias(h, -10), somaDias(h, -9), somaDias(h, -8), somaDias(h, -7), somaDias(h, -4), somaDias(h, -2)]) d.afazeres[2].feitos[dia] = true;
-  return d;
+  return normalizar(d);
 }
 const S = { d: null, aba: "hoje", dia: hoje(), ano: null, filtro: "todas", rel: { modo: "semana", ref: hoje() } };
 const cat = (id) => S.d.cats.find((c) => c.id === id) || { nome: "Sem categoria", icone: "tag", cor: "#546E7A" };
@@ -155,11 +168,16 @@ function progresso(m) {
   }
   else if (m.tipo === "valor") { feito = m.regs.reduce((s, r) => s + (r.valor || 0), 0); rot = `${fmtR(feito)} de ${fmtR(m.alvo)}`; }
   else if (m.tipo === "numero") { feito = m.regs.reduce((s, r) => s + (r.valor || 0), 0); rot = `${fmtN(feito)} de ${fmtN(m.alvo)} ${m.unidade || ""}`.trim(); }
+  else if (m.tipo === "etapas") {
+    const subs = S.d.metas.filter((x) => x.pai === m.id), tot = (m.etapas || []).length + subs.length;
+    feito = (m.etapas || []).filter((e) => e.feito).length + subs.filter((s) => (s.encerrada ? s.encerrada.status === "atingida" : progresso(s).completa)).length;
+    alvo = Math.max(tot, 1); rot = tot ? `${feito} de ${tot} ${subs.length && !(m.etapas || []).length ? (tot === 1 ? "submeta" : "submetas") : (tot === 1 ? "etapa" : "etapas")}` : "Nenhuma etapa ainda";
+  }
   else { alvo = 1; feito = m.feita ? 1 : 0; rot = m.feita ? "Concluída" : "Em aberto"; }
   const pct = Math.max(0, Math.min(1, feito / alvo));
   return { feito, alvo, pct, rot, completa: pct >= 1 };
 }
-const TIPOS = { lista: "Lista", valor: "Dinheiro", numero: "Número", simples: "Sim/Não" };
+const TIPOS = { etapas: "Etapas", lista: "Lista", valor: "Dinheiro", numero: "Número", simples: "Sim/Não" };
 
 /* ---------- prazos ---------- */
 const diffDias = (a, b) => Math.round((dataDe(b) - dataDe(a)) / 864e5); // b menos a
@@ -186,11 +204,12 @@ const lidasItem = (i) => (i.leituras || []).reduce((s, l) => s + (l.qtd || 0), 0
 function dataConclusao(m) {
   if (!progresso(m).completa) return null;
   if (m.tipo === "simples") return m.feitaEm || null;
+  if (m.tipo === "etapas") { const ds = m.etapas.filter((e) => e.feitoEm).map((e) => e.feitoEm).concat(S.d.metas.filter((s) => s.pai === m.id).map((s) => (s.encerrada ? s.encerrada.data : dataConclusao(s)))).filter(Boolean).sort(); return ds.pop() || null; }
   if (m.tipo === "lista") { const ds = m.itens.filter((i) => i.feito && i.feitoEm).map((i) => i.feitoEm).sort(); return ds.length >= Math.round(m.alvo) ? ds[Math.round(m.alvo) - 1] : ds[ds.length - 1] || null; }
   let s = 0; for (const r of m.regs.slice().sort((x, y) => x.data.localeCompare(y.data))) { s += r.valor || 0; if (s >= m.alvo) return r.data; }
   return null;
 }
-const TIPO_IC = { lista: "list-checks", valor: "coins", numero: "hash", simples: "circle-check" };
+const TIPO_IC = { etapas: "list-checks", lista: "list-checks", valor: "coins", numero: "hash", simples: "circle-check" };
 
 function anel(p) {
   const r = 31, c = 2 * Math.PI * r;
@@ -289,7 +308,7 @@ function linhaAfazer(a, iso, mostrarData) {
     <button class="abrir" data-afazer="${a.id}"><span class="meio"><div>${esc(a.titulo)}</div>
       <span class="info">${a.hora ? `<span class="hora">${a.hora}</span>` : ""}${mostrarData ? `<span>${dataCurta(iso)}</span>` : ""}
       <span><i class="pontinho" style="--cc:${c.cor}"></i>${esc(c.nome)}</span>${a.repete !== "nao" ? `<span>${ic("repeat")}${rotuloRepete(a)}</span>` : ""}${a.hora && a.aviso != null ? `<span>${ic("bell")}</span>` : ""}</span>
-      ${a.liga && alvoLiga(a) ? `<span class="liga">${ic(a.liga.tipo === "compra" ? "shopping-cart" : "target")}${esc(rotuloLiga(a))}</span>` : ""}</span></button></div>`;
+      ${a.liga && alvoLiga(a) ? `<span class="liga">${ic(a.liga.tipo === "compra" ? "shopping-cart" : a.liga.tipo === "custo" ? "coins" : "target")}${esc(rotuloLiga(a))}</span>` : ""}</span></button></div>`;
 }
 function telaHoje() {
   const iso = S.dia, eHoje = iso === hoje();
@@ -299,7 +318,7 @@ function telaHoje() {
   const agora = `${p2(new Date().getHours())}:${p2(new Date().getMinutes())}`;
   const prox = eHoje ? lista.find((a) => !a.feitos[iso] && a.hora && a.hora >= agora) : null;
   const vazioTotal = !S.d.afazeres.length && !S.d.metas.length && !S.d.compras.length;
-  let corpo = cartaoBackup() + faixaInstalar() + cartaoNotificacoes() + cartaoFamilia();
+  let corpo = cartaoBackup() + cartaoRevisao() + faixaInstalar() + cartaoNotificacoes() + cartaoFamilia() + (eHoje ? blocoFoco() : "");
   if (atr.length) corpo += `<div class="sec atraso"><span>Atrasados</span><span>${atr.length}</span></div>` + atr.map((a) => linhaAfazer(a, a.data, true)).join("");
   if (lista.length) corpo += `<div class="sec"><span>Afazeres ${eHoje ? "de hoje" : "do dia"}</span><span class="num">${feitos}/${lista.length}</span></div>` + lista.map((a) => linhaAfazer(a, iso)).join("");
   else if (vazioTotal) corpo += `<div class="vazio">${ic("target")}Bem-vindo! Toque no <b>+</b> para criar um afazer, uma meta ou uma compra.<button class="btn leve" data-exemplos>Ver o app com exemplos</button></div>`;
@@ -319,7 +338,7 @@ function proximosDias(iso) {
   const linhas = [];
   for (let i = 1; i <= 4; i++) {
     const d = somaDias(iso, i), l = afazeresDoDia(d), pend = l.filter((a) => !a.feitos[d]);
-    const prazos = [...S.d.metas.filter((m) => m.prazo === d && !progresso(m).completa).map((m) => m.titulo), ...S.d.compras.filter((x) => x.prazo === d && !x.comprado).map((x) => x.nome)];
+    const prazos = [...S.d.metas.filter((m) => !m.encerrada && m.prazo === d && !progresso(m).completa).map((m) => m.titulo), ...S.d.metas.filter((m) => !m.encerrada).flatMap((m) => m.etapas.filter((e) => !e.feito && e.prazo === d).map((e) => "etapa " + e.texto)), ...S.d.compras.filter((x) => x.prazo === d && !x.comprado).map((x) => x.nome)];
     const nomes = pend.slice(0, 2).map((a) => (a.hora ? a.hora + " " : "") + a.titulo).join(" · ") + (pend.length > 2 ? ` · +${pend.length - 2}` : "");
     const dt = dataDe(d), dia = `${DIAS[dt.getDay()].replace("-feira", "").slice(0, 3)} ${dataCurta(d)}`;
     linhas.push(`<button class="prox-dia${pend.length ? "" : " livre"}" data-ir-dia="${d}">
@@ -330,6 +349,9 @@ function proximosDias(iso) {
   return `<div class="sec"><span>Próximos dias</span></div><div class="prox-dias">${linhas.join("")}</div>`;
 }
 ligar.hoje = () => {
+  $$("[data-abrir-meta]").forEach((b) => (b.onclick = () => telaMeta(b.dataset.abrirMeta)));
+  const rf = $("[data-rev-fazer]"); if (rf) rf.onclick = () => fazerRevisao();
+  const rp = $("[data-rev-pular]"); if (rp) rp.onclick = () => { S.d.config.revisao.feita = chaveRevisao(); gravar(); desenhar(); aviso("Revisão pulada. Até a próxima semana!"); };
   $$("[data-ir-dia]").forEach((b) => (b.onclick = () => { S.dia = b.dataset.irDia; desenhar(); scrollTo(0, 0); }));
   $$("[data-dia]").forEach((b) => (b.onclick = () => { S.dia = somaDias(S.dia, Number(b.dataset.dia)); desenhar(); }));
   const h = $("[data-hoje]"); if (h) h.onclick = () => { S.dia = hoje(); desenhar(); };
@@ -343,16 +365,16 @@ function anosDisponiveis() {
   return [...s].filter(Boolean).sort((x, y) => x - y);
 }
 function anoPadrao() { const a = new Date().getFullYear(); return S.d.metas.some((m) => m.ano === a + 1) && !S.d.metas.some((m) => m.ano === a) ? a + 1 : a; }
-function linhaMeta(m) {
+function linhaMeta(m, nivel = 0) {
   const p = progresso(m), c = cat(m.cat);
-  return `<button class="meta-c${p.completa ? " completa" : ""}" data-meta="${m.id}" style="--cc:${c.cor}">${bola(c)}
-    <span class="meio"><span class="l1"><b>${esc(m.titulo)}</b><span>${p.completa ? "✓" : Math.round(p.pct * 100) + "%"}</span></span>
+  return `<button class="meta-c${p.completa ? " completa" : ""}${nivel ? " sub" : ""}" data-meta="${m.id}" style="--cc:${c.cor}${nivel ? `;--nv:${nivel}` : ""}">${bola({ ...c, icone: m.modelo && m.modelo !== "personalizada" ? modeloDe(m).ic : c.icone })}
+    <span class="meio"><span class="l1"><b>${m.foco ? `<span class="estrela">${ic("star")}</span>` : ""}${esc(m.titulo)}</b><span>${p.completa ? "✓" : Math.round(p.pct * 100) + "%"}</span></span>
     <span class="trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i></span>
     <small>${esc(p.rot)} · <span class="${!p.completa && diasAtePrazo(m) < 0 ? "vencido" : ""}">${p.completa ? "concluída" : textoPrazo(m)}</span>${planosDe("meta", m.id).length ? ` · ${ic("calendar-clock")}plano` : ""}</small></span></button>`;
 }
 function telaMetas() {
   if (!S.ano) S.ano = anoPadrao();
-  const doAno = S.d.metas.filter((m) => Number(m.ano) === S.ano);
+  const doAno = S.d.metas.filter((m) => Number(m.ano) === S.ano && !m.encerrada);
   const cats = S.d.cats.filter((c) => doAno.some((m) => m.cat === c.id));
   if (S.filtro !== "todas" && !cats.some((c) => c.id === S.filtro)) S.filtro = "todas";
   const vis = doAno.filter((m) => S.filtro === "todas" || m.cat === S.filtro);
@@ -361,9 +383,13 @@ function telaMetas() {
   let corpo = "";
   if (cats.length > 1) corpo += `<div class="filtros"><button data-filtro="todas" class="${S.filtro === "todas" ? "ativo" : ""}">Todas</button>${cats.map((c) => `<button data-filtro="${c.id}" class="${S.filtro === c.id ? "ativo" : ""}">${esc(c.nome)}</button>`).join("")}</div>`;
   const abertas = vis.filter((m) => !progresso(m).completa).sort((x, y) => x.prazo.localeCompare(y.prazo)), feitas = vis.filter((m) => progresso(m).completa);
-  if (!doAno.length) corpo += `<div class="vazio">${ic("target")}Nenhuma meta para ${S.ano} ainda.<br>Ex.: ler 12 livros, juntar um valor, correr 300 km.<button class="btn preto" data-nova-meta>${ic("plus")} Criar meta para ${S.ano}</button></div>`;
-  if (abertas.length) corpo += `<div class="sec"><span>Em andamento</span><span>${abertas.length}</span></div>` + abertas.map(linhaMeta).join("");
-  if (feitas.length) corpo += `<div class="sec"><span>Concluídas</span><span>${feitas.length}</span></div>` + feitas.map(linhaMeta).join("");
+  if (!doAno.length) corpo += `<div class="vazio">${ic("target")}Nenhuma meta em andamento para ${S.ano}.<br>Ex.: passar numa prova, subir de cargo, comprar algo, ler 12 livros.<button class="btn preto" data-nova-meta>${ic("plus")} Criar meta para ${S.ano}</button></div>`;
+  // submetas aparecem logo abaixo da meta maior
+  const aninhar = (lista) => { const ids = new Set(lista.map((m) => m.id)), out = [], vai = (m, n) => { out.push([m, n]); lista.filter((x) => x.pai === m.id).forEach((x) => n < 3 && vai(x, n + 1)); }; lista.filter((m) => !m.pai || !ids.has(m.pai)).forEach((m) => vai(m, 0)); return out; };
+  if (abertas.length) corpo += `<div class="sec"><span>Em andamento</span><span>${abertas.length}</span></div>` + aninhar(abertas).map(([m, n]) => linhaMeta(m, n)).join("");
+  if (feitas.length) corpo += `<div class="sec"><span>Concluídas</span><span>${feitas.length}</span></div>` + feitas.map((m) => linhaMeta(m)).join("");
+  const nEnc = S.d.metas.filter((m) => m.encerrada).length;
+  corpo += `<button class="atalho" data-mural><span class="bola">${ic("trophy")}</span><span class="meio"><b>Mural de metas</b><small>${nEnc ? `${plural(nEnc, "meta encerrada", "metas encerradas")}, com o porquê e o que aprendeu` : "Metas encerradas ficam aqui, atingidas ou não"}</small></span><span class="seta">${ic("chevron-right")}</span></button>`;
   return `<header class="topo">
       <div class="topo-linha"><button class="bt-redondo${i > 0 ? "" : " vazio"}" data-ano="-1" ${i > 0 ? "" : "disabled"} aria-label="Ano anterior">${i > 0 ? ic("chevron-left") : ""}</button>
         <div class="tit"><b>Metas de ${S.ano}</b><small>${doAno.length} ${doAno.length === 1 ? "meta" : "metas"}</small></div>
@@ -376,13 +402,14 @@ ligar.metas = () => {
   $$("[data-ano]").forEach((b) => (b.onclick = () => { S.ano += Number(b.dataset.ano); S.filtro = "todas"; desenhar(); }));
   $$("[data-filtro]").forEach((b) => (b.onclick = () => { S.filtro = b.dataset.filtro; desenhar(); }));
   $$("[data-meta]").forEach((b) => (b.onclick = () => telaMeta(b.dataset.meta)));
-  const n = $("[data-nova-meta]"); if (n) n.onclick = () => editarMeta();
+  const n = $("[data-nova-meta]"); if (n) n.onclick = () => escolherModelo();
+  $("[data-mural]").onclick = () => abrirMural();
 };
 
 /* ---------- DETALHE DA META ---------- */
-function telaMeta(id, substituir = false) {
+function telaMeta(id, substituir = false, opts = {}) {
   const m = S.d.metas.find((x) => x.id === id); if (!m) return;
-  const p = progresso(m), c = cat(m.cat);
+  const p = progresso(m), c = cat(m.cat), M = modeloDe(m);
   let corpo = "";
   if (m.tipo === "lista") {
     const vagas = Math.max(0, Math.round(m.alvo) - m.itens.length);
@@ -403,28 +430,89 @@ function telaMeta(id, substituir = false) {
       <div class="sec"><span>${din ? "Depósitos" : "Registros"}</span><span>${m.regs.length}</span></div>
       ${m.regs.length ? m.regs.slice().reverse().map((r) => `<div class="linha-item"><span class="marca">${ic(din ? "coins" : "hash")}</span><span class="t">${esc(r.nota || (din ? "Depósito" : "Registro"))}<small>${dataCurta(r.data)}/${r.data.slice(0, 4)}</small></span><span class="val">${din ? fmtR(r.valor) : fmtN(r.valor) + " " + esc(m.unidade || "")}</span><button class="rm" data-menu-reg="${r.id}" aria-label="Opções">${ic("ellipsis-vertical")}</button></div>`).join("")
         : `<div class="vazio" style="padding:28px">${din ? "Registre cada valor que você guardar." : "Some cada avanço aqui."}</div>`}`;
+  } else if (m.tipo === "simples") {
+    corpo = blocoRotina(m) + `<div style="padding:14px 16px 4px"><button class="btn ${m.feita ? "leve" : "preto"}" data-simples>${ic(m.feita ? "repeat" : "check")} ${m.feita ? "Desmarcar conclusão" : "Marcar como concluída"}</button></div>`;
   } else {
-    corpo = `<div style="padding:20px 16px"><button class="btn ${m.feita ? "leve" : "preto"}" data-simples>${ic(m.feita ? "repeat" : "check")} ${m.feita ? "Reabrir meta" : "Marcar como concluída"}</button></div>`;
+    corpo = blocoRotina(m);
   }
+  const mostrarEtapas = m.etapas.length || m.tipo === "etapas" || m.tipo === "simples" || m.verEtapas;
+  const html = (m.encerrada ? bannerEncerrada(m) : blocoConselheiro(m)) + acoesMeta(m)
+    + (mostrarEtapas ? blocoEtapas(m) : "") + corpo
+    + (m.custo ? blocoCusto(m) : "")
+    + (submetas(m).length || m.tipo === "etapas" ? blocoSubmetas(m) : "")
+    + blocoDiario(m, opts.diarioTodos)
+    + `<button class="atalho" data-tl><span class="bola">${ic("history")}</span><span class="meio"><b>Linha do tempo</b><small>Tudo o que aconteceu nesta meta</small></span><span class="seta">${ic("chevron-right")}</span></button>`;
   const falta = m.tipo === "valor" ? `Faltam ${fmtR(Math.max(0, m.alvo - p.feito))}` : m.tipo === "numero" ? `Faltam ${fmtN(Math.max(0, m.alvo - p.feito))} ${m.unidade || ""}` : m.tipo === "lista" ? `Faltam ${fmtN(Math.max(0, Math.round(m.alvo) - m.itens.filter((i) => i.feito).length))}` : "";
+  const marca = !p.completa && !m.encerrada && m.tipo !== "simples" && fracaoPrazo(m) > 0 && fracaoPrazo(m) < 1;
+  const pai = metaPai(m);
   const el = abrirCamada(`<header class="topo">
       <div class="topo-linha"><button class="bt-redondo" data-voltar aria-label="Voltar">${ic("chevron-left")}</button>
-        <div class="tit"><b>${esc(m.titulo)}</b><small>${esc(c.nome)} · ${TIPOS[m.tipo]} · prazo ${dataBR(m.prazo)}</small></div>
+        <div class="tit"><b>${esc(m.titulo)}</b><small>${esc(c.nome)} · ${esc(M.nome)} · prazo ${dataBR(m.prazo)}</small></div>
         <button class="bt-redondo" data-editar aria-label="Editar meta">${ic("pencil")}</button></div>
+      ${pai ? `<button class="det-pai" data-abrir-sub="${pai.id}">${ic("git-branch")} Parte de: ${esc(pai.titulo)}</button>` : ""}
       <div class="det-grande">${Math.round(p.pct * 100)}%</div>
       <div class="det-sub">${esc(p.rot)}${!p.completa && falta ? " · " + falta : p.completa ? " · Meta alcançada!" : ""}</div>
-      <div class="trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i>${!p.completa && m.tipo !== "simples" && fracaoPrazo(m) > 0 && fracaoPrazo(m) < 1 ? `<em style="left:${(fracaoPrazo(m) * 100).toFixed(1)}%"></em>` : ""}</div>
-      ${!p.completa ? `<div class="det-prazo">${ic("calendar-clock")} ${textoPrazo(m, true)}${m.tipo !== "simples" && fracaoPrazo(m) > 0 && fracaoPrazo(m) < 1 ? ` · a marca na barra é onde você deveria estar hoje` : ""}</div>` : ""}
-    </header><div class="corpo">${corpo}</div>`, { tela: true, aoFechar: desenhar, substituir, re: () => telaMeta(id, true) });
-  const de_novo = () => telaMeta(id, true);
+      <div class="trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i>${marca ? `<em style="left:${(fracaoPrazo(m) * 100).toFixed(1)}%"></em>` : ""}</div>
+      ${!p.completa && !m.encerrada ? `<div class="det-prazo">${ic("calendar-clock")} ${textoPrazo(m, true)}${marca ? " · a marca na barra é onde você deveria estar hoje" : ""}</div>` : ""}
+      ${m.motivo ? `<div class="det-motivo">${ic("lightbulb")}<span><b>Por quê:</b> ${esc(m.motivo)}</span></div>` : ""}
+      ${m.recompensa ? `<div class="det-motivo">${ic("gift")}<span><b>Recompensa:</b> ${esc(m.recompensa)}</span></div>` : ""}
+    </header><div class="corpo">${html}</div>`, { tela: true, aoFechar: desenhar, substituir, re: () => telaMeta(id, true, opts) });
+  const de_novo = () => telaMeta(id, true, opts);
   $("[data-voltar]", el).onclick = () => fechar();
   $("[data-editar]", el).onclick = () => editarMeta(m);
-  ligarBlocoPlano(el, "meta", m);
+  ligarBlocoPlano(el, "meta", m); ligarBlocoPlano(el, "custo", m);
+  // conselheiro e ações
+  $$("[data-cons]", el).forEach((b) => (b.onclick = () => { const k = b.dataset.cons; if (k === "encerrar") encerrarMeta(m); if (k === "plano") abrirPlano("meta", m); if (k === "planoCusto") abrirPlano("custo", m); }));
+  $$("[data-cen]", el).forEach((b) => (b.onclick = () => abrirPlano(b.dataset.cen, m, { repete: "mensal", qtd: Number(b.dataset.v) })));
+  $$("[data-claude]", el).forEach((b) => (b.onclick = () => pedirClaude(m)));
+  $$("[data-ac]", el).forEach((b) => (b.onclick = () => {
+    const k = b.dataset.ac;
+    if (k === "foco") {
+      if (!m.foco && S.d.metas.filter((x) => x.foco && ativa(x)).length >= 3) return aviso("Você já tem 3 metas em foco. Tire uma para colocar esta.");
+      m.foco = !m.foco; gravar(); de_novo(); aviso(m.foco ? "Meta em foco: aparece na tela Hoje" : "Meta tirada do foco");
+    }
+    if (k === "anotar") { const t = $("[data-add-diario] textarea", el); t.scrollIntoView({ block: "center" }); t.focus(); }
+    if (k === "compartilhar") compartilharMeta(m);
+    if (k === "mais") menuMaisMeta(m);
+  }));
+  // encerrada
+  const be = $("[data-enc-editar]", el); if (be) be.onclick = () => encerrarMeta(m, true);
+  const br = $("[data-reabrir]", el); if (br) br.onclick = () => reabrirMeta(m);
+  const bt = $("[data-tentar]", el); if (bt) bt.onclick = () => editarMeta(null, false, { copia: m });
+  // etapas
+  $$("[data-etapa]", el).forEach((b) => (b.onclick = () => {
+    const e = m.etapas.find((x) => x.id === b.dataset.etapa), antes = progresso(m).completa;
+    e.feito = !e.feito; if (e.feito) e.feitoEm = hoje(); else delete e.feitoEm;
+    gravar(); de_novo();
+    if (e.feito) aviso(!antes && progresso(m).completa ? "Todas as etapas concluídas! 🎉" : "Etapa concluída 👏");
+  }));
+  $$("[data-menu-etapa]", el).forEach((b) => (b.onclick = () => menuEtapa(m, m.etapas.find((x) => x.id === b.dataset.menuEtapa))));
+  const fe = $("[data-add-etapa]", el);
+  if (fe) fe.onsubmit = (ev) => {
+    ev.preventDefault(); const t = fe.t.value.trim(); if (!t) return;
+    m.etapas.push({ id: novoId(), texto: t, prazo: fe.d.value || null, feito: false }); gravar(); de_novo();
+    setTimeout(() => { const i = $(".camada:last-child [data-add-etapa] input"); if (i) i.focus(); }, 30);
+  };
+  // diário
+  const fd = $("[data-add-diario]", el); let tipoD = "evolucao";
+  $$("[data-dt]", fd).forEach((b) => (b.onclick = () => { tipoD = b.dataset.dt; $$("[data-dt]", fd).forEach((y) => y.classList.toggle("sel", y === b)); }));
+  fd.onsubmit = (ev) => { ev.preventDefault(); const t = fd.t.value.trim(); if (!t) return; m.diario.push({ id: novoId(), data: hoje(), tipo: tipoD, texto: t, criado: Date.now() }); gravar(); de_novo(); aviso("Anotado no diário"); };
+  $$("[data-menu-diario]", el).forEach((b) => (b.onclick = () => menuDiario(m, m.diario.find((x) => x.id === b.dataset.menuDiario))));
+  const dt = $("[data-diario-todos]", el); if (dt) dt.onclick = () => { opts.diarioTodos = true; de_novo(); };
+  // submetas, rotina, custo, linha do tempo
+  const ns = $("[data-nova-sub]", el); if (ns) ns.onclick = () => editarMeta(null, false, { modelo: "personalizada", pai: m.id });
+  $$("[data-abrir-sub]", el).forEach((b) => (b.onclick = () => telaMeta(b.dataset.abrirSub)));
+  const nr = $("[data-nova-rotina]", el);
+  if (nr) nr.onclick = () => editarAfazer(null, false, { liga: { tipo: "meta", id: m.id, qtd: m.tipo === "numero" ? 1 : 0 }, titulo: (M.rotina && M.rotina.titulo) || "", repete: (M.rotina && M.rotina.repete) || "util", hora: (M.rotina && M.rotina.hora) || "", cat: m.cat, ate: m.prazo });
+  const fc = $("[data-add-custo]", el);
+  if (fc) fc.onsubmit = (ev) => { ev.preventDefault(); const v = lerCentavos(fc.v.value); if (!Number.isFinite(v) || !v) return aviso("Digite um valor. Ex.: 150,00"); m.custoRegs.push({ id: novoId(), valor: v, data: hoje(), nota: "Guardado" }); gravar(); de_novo(); aviso(`${fmtR(v)} guardados para o custo`); };
+  $("[data-tl]", el).onclick = () => telaLinhaTempo(m);
+  // tipos antigos
   $$("[data-item]", el).forEach((b) => (b.onclick = () => { const x = m.itens.find((i) => i.id === b.dataset.item); x.feito = !x.feito; x.feitoAuto = false; if (x.feito) x.feitoEm = hoje(); else delete x.feitoEm; const antes = p.completa; gravar(); de_novo(); if (!antes && progresso(m).completa) aviso("Meta alcançada! 🎉"); }));
   $$("[data-menu-item]", el).forEach((b) => (b.onclick = () => menuItem(m, m.itens.find((i) => i.id === b.dataset.menuItem))));
   $$("[data-menu-reg]", el).forEach((b) => (b.onclick = () => menuRegistro(m, m.regs.find((r) => r.id === b.dataset.menuReg))));
   const fi = $("[data-add-item]", el);
-  if (fi) fi.onsubmit = (e) => { e.preventDefault(); const t = fi.t.value.trim(); if (!t) return; const tot = fi.tot ? Math.round(lerNumero(fi.tot.value)) : 0; m.itens.push({ id: novoId(), texto: t, feito: false, total: tot > 0 ? tot : 0, leituras: [] }); gravar(); de_novo(); setTimeout(() => { const f = $("[data-add-item] input"); f && f.focus(); }, 30); };
+  if (fi) fi.onsubmit = (e) => { e.preventDefault(); const t = fi.t.value.trim(); if (!t) return; const tot = fi.tot ? Math.round(lerNumero(fi.tot.value)) : 0; m.itens.push({ id: novoId(), texto: t, feito: false, total: tot > 0 ? tot : 0, leituras: [] }); gravar(); de_novo(); setTimeout(() => { const f = $(".camada:last-child [data-add-item] input"); f && f.focus(); }, 30); };
   const fr = $("[data-add-reg]", el);
   if (fr) fr.onsubmit = (e) => {
     e.preventDefault();
@@ -436,6 +524,7 @@ function telaMeta(id, substituir = false) {
   const fs = $("[data-simples]", el);
   if (fs) fs.onclick = () => { m.feita = !m.feita; if (m.feita) m.feitaEm = hoje(); else delete m.feitaEm; gravar(); de_novo(); if (m.feita) aviso("Meta concluída! 🎉"); };
 }
+
 
 /* ---------- COMPRAS ---------- */
 function linhaCompra(x) {
@@ -546,27 +635,37 @@ function menuRegistro(m, r) {
 
 /* ---------- PLANOS (afazer ligado a uma meta ou compra) ---------- */
 // a.liga = { tipo: "meta" | "compra", id, qtd }  → ao marcar o afazer como feito, soma qtd no alvo
+// a.liga.tipo "custo": guarda dinheiro para o custo de uma meta (m.custoRegs)
 const alvoLiga = (a) => !a.liga ? null : a.liga.tipo === "compra" ? S.d.compras.find((x) => x.id === a.liga.id) : S.d.metas.find((x) => x.id === a.liga.id);
 const totalCompra = (x) => (x.preco || 0) * (x.qtd || 1);
 const guardadoCompra = (x) => (x.regs || []).reduce((s, r) => s + (r.valor || 0), 0);
 function ligaConcluida(a) {
   const o = alvoLiga(a); if (!o) return false;
   if (a.liga.tipo === "compra") return o.comprado || (totalCompra(o) > 0 && guardadoCompra(o) >= totalCompra(o));
-  return progresso(o).completa;
+  if (a.liga.tipo === "custo") return !!o.encerrada || (o.custo > 0 && guardadoCusto(o) >= o.custo);
+  return !!o.encerrada || progresso(o).completa;
 }
 function qtdTexto(tipo, m, q) {
-  if (tipo === "compra" || (m && m.tipo === "valor")) return fmtR(q);
+  if (tipo === "compra" || tipo === "custo" || (m && m.tipo === "valor")) return fmtR(q);
   if (m && m.tipo === "lista") return `${fmtN(q)} ${m.medida || "páginas"}`;
   return `${fmtN(q)} ${(m && m.unidade) || ""}`.trim();
 }
 function rotuloLiga(a) {
   const o = alvoLiga(a); if (!o) return "";
-  return `+${qtdTexto(a.liga.tipo, a.liga.tipo === "meta" ? o : null, a.liga.qtd)} · ${a.liga.tipo === "compra" ? o.nome : o.titulo}`;
+  if (!a.liga.qtd) return `Meta: ${o.titulo}`;
+  return `+${qtdTexto(a.liga.tipo, a.liga.tipo === "meta" ? o : null, a.liga.qtd)} · ${a.liga.tipo === "compra" ? o.nome : a.liga.tipo === "custo" ? "custo de " + o.titulo : o.titulo}`;
 }
 // marca/desmarca o afazer: soma ou tira a contribuição no alvo. Devolve uma mensagem.
 function contribuir(a, d, on) {
   const o = alvoLiga(a); if (!o) return "";
   const q = a.liga.qtd || 0;
+  if (!q) return "";
+  if (a.liga.tipo === "custo") {
+    o.custoRegs = o.custoRegs.filter((r) => !(r.afz === a.id && r.data === d));
+    if (!on) return "";
+    o.custoRegs.push({ id: novoId(), valor: q, data: d, afz: a.id, nota: a.titulo });
+    return guardadoCusto(o) >= o.custo ? `Custo de ${o.titulo} todo guardado! 🎉` : `${fmtR(q)} guardados para o custo de ${o.titulo}`;
+  }
   if (a.liga.tipo === "compra") {
     o.regs = (o.regs || []).filter((r) => !(r.afz === a.id && r.data === d));
     if (!on) return "";
@@ -604,6 +703,7 @@ function contribuir(a, d, on) {
 // quanto falta para concluir (na mesma unidade do plano)
 function faltaAlvo(tipo, o) {
   if (tipo === "compra") return Math.max(0, totalCompra(o) - guardadoCompra(o));
+  if (tipo === "custo") return Math.max(0, (o.custo || 0) - guardadoCusto(o));
   if (o.tipo === "lista") return o.itens.filter((i) => !i.feito && i.total > 0).reduce((s, i) => s + i.total - lidasItem(i), 0);
   const p = progresso(o); return Math.max(0, p.alvo - p.feito);
 }
@@ -652,33 +752,33 @@ function blocoPlano(tipo, o) {
     if (prazo && prev) txt += prev <= prazo ? ` <span class="chip ok">antes do prazo</span>` : ` <span class="chip ruim">depois do prazo (${dataBR(prazo)})</span>`;
   }
   const semMedida = tipo === "meta" && o.tipo === "lista" && !o.itens.some((i) => !i.feito && i.total > 0);
-  return `<div class="plano"><div class="plano-cab"><b>${ic("calendar-clock")} Plano</b><button class="btn preto" data-novo-plano>${ic("plus")} ${planos.length ? "Outro plano" : "Criar plano"}</button></div>
+  return `<div class="plano"><div class="plano-cab"><b>${ic("calendar-clock")} ${tipo === "custo" ? "Plano para o custo" : "Plano"}</b><button class="btn preto" data-novo-plano="${tipo}">${ic("plus")} ${planos.length ? "Outro plano" : "Criar plano"}</button></div>
     ${planos.length ? planos.map((a) => { const pv = proximaVez(a); return `<button class="plano-l" data-plano="${a.id}"><span class="meio"><b>${esc(a.titulo)}</b><small>${descPlano(a)} · +${qtdTexto(tipo, tipo === "meta" ? o : null, a.liga.qtd)} cada vez${pv ? ` · próximo: ${dataCurta(pv)}` : ""}</small></span>${ic("chevron-right")}</button>`; }).join("")
-      : `<p class="dica" style="margin:6px 0 0">${tipo === "compra" ? "Crie um afazer, por exemplo “guardar R$ 50 toda sexta”. Cada vez que marcar como feito, o valor entra aqui." : o.tipo === "lista" ? `Crie um afazer, por exemplo “ler 20 ${o.medida || "páginas"} por dia”. Cada vez que marcar como feito, soma no ${(o.unidade || "item").replace(/s$/, "")} atual.` : "Crie um afazer que se repete, por exemplo “guardar R$ 500 todo dia 5”. Cada vez que marcar como feito, o valor entra na meta."}</p>`}
+      : `<p class="dica" style="margin:6px 0 0">${tipo === "custo" ? "Crie um afazer, por exemplo “guardar R$ 100 todo dia 15”. Cada vez que marcar como feito, o valor entra no custo da meta." : tipo === "compra" ? "Crie um afazer, por exemplo “guardar R$ 50 toda sexta”. Cada vez que marcar como feito, o valor entra aqui." : o.tipo === "lista" ? `Crie um afazer, por exemplo “ler 20 ${o.medida || "páginas"} por dia”. Cada vez que marcar como feito, soma no ${(o.unidade || "item").replace(/s$/, "")} atual.` : "Crie um afazer que se repete, por exemplo “guardar R$ 500 todo dia 5”. Cada vez que marcar como feito, o valor entra na meta."}</p>`}
     ${semMedida ? `<p class="dica" style="margin:8px 0 0">Para o plano contar, informe as <b>${o.medida || "páginas"}</b> de cada ${(o.unidade || "item").replace(/s$/, "")} (toque no ⋮ → Editar).</p>` : ""}
     ${txt ? `<p class="plano-prev">${txt}</p>` : ""}</div>`;
 }
 function ligarBlocoPlano(el, tipo, o) {
-  const b = $("[data-novo-plano]", el); if (b) b.onclick = () => abrirPlano(tipo, o);
+  const b = $(`[data-novo-plano="${tipo}"]`, el); if (b) b.onclick = () => abrirPlano(tipo, o);
   $$("[data-plano]", el).forEach((x) => (x.onclick = () => editarAfazer(S.d.afazeres.find((a) => a.id === x.dataset.plano))));
 }
 // assistente: cria o afazer do plano, sugere quanto por vez e mostra se chega no prazo
-function abrirPlano(tipo, o) {
+function abrirPlano(tipo, o, pre = {}) {
   const m = tipo === "meta" ? o : null;
   const nome = tipo === "compra" ? o.nome : o.titulo;
-  const din = tipo === "compra" || m.tipo === "valor", lista = m && m.tipo === "lista";
+  const din = !m || m.tipo === "valor", lista = m && m.tipo === "lista";
   const unid = din ? "R$" : lista ? (m.medida || "páginas") : (m.unidade || "");
   const prazo = prazoAlvo(tipo, o);
-  const e = { repete: din ? "mensal" : "diario" };
+  const e = { repete: pre.repete || (din ? "mensal" : "diario") };
   const verbo = din ? "Guardar" : lista ? "Ler" : "";
   const el = abrirCamada(`<h2>Plano para: ${esc(nome)}</h2>
-    <p class="dica" style="text-align:center;margin-top:-8px">${esc(tipo === "compra" ? `Faltam ${fmtR(faltaAlvo(tipo, o))}` : progresso(o).rot)}${prazo ? ` · prazo ${dataBR(prazo)}` : ""}</p>
+    <p class="dica" style="text-align:center;margin-top:-8px">${esc(tipo !== "meta" ? `${tipo === "custo" ? "Custo: f" : "F"}altam ${fmtR(faltaAlvo(tipo, o))}` : progresso(o).rot)}${prazo ? ` · prazo ${dataBR(prazo)}` : ""}</p>
     <form data-f>
       <span class="rot">Com que frequência?</span>
       <div class="seletor" style="--n:4;margin-bottom:12px">${[["diario", "Todo dia"], ["util", "Seg a sex"], ["semanal", "Semanal"], ["mensal", "Mensal"]].map(([k, v]) => `<button type="button" data-rep="${k}" class="${k === e.repete ? "sel" : ""}">${v}</button>`).join("")}</div>
       <label data-c-mensal>Em que dia do mês? <small style="color:var(--cinza)">(ex.: dia do salário)</small><input name="diaMes" type="number" min="1" max="31" value="5"></label>
       <label data-c-semanal>Em que dia da semana?<select name="diaSem">${DIAS.map((n, i) => `<option value="${i}" ${i === 5 ? "selected" : ""}>${n.charAt(0).toUpperCase() + n.slice(1)}</option>`).join("")}</select></label>
-      <div class="dois"><label>${din ? "Quanto guardar cada vez (R$)" : `Quanto cada vez (${esc(unid)})`}<input name="qtd" inputmode="decimal" required></label>
+      <div class="dois"><label>${din ? "Quanto guardar cada vez (R$)" : `Quanto cada vez (${esc(unid)})`}<input name="qtd" inputmode="decimal" required value="${pre.qtd ? (din ? paraCampo(pre.qtd / 100) : paraCampo(pre.qtd)) : ""}"></label>
         <label>Horário (opcional)<input type="time" name="hora"></label></div>
       <p class="sugestao" data-sug></p>
       <label>Nome do afazer<input name="titulo" maxlength="120" required></label>
@@ -707,7 +807,7 @@ function abrirPlano(tipo, o) {
     if (prazo && prazo >= hoje() && falta > 0) { const n = ocorrencias(p, p.data, prazo); if (n > 0) sug = din ? Math.ceil(falta / n / 100) * 100 : Math.ceil((falta / n) * 10) / 10; }
     $("[data-sug]", el).innerHTML = sug ? `Para terminar no prazo: <b>${din ? fmtR(sug) : fmtN(sug) + " " + esc(unid)}</b> cada vez. <button type="button" data-usar>Usar</button>` : !prazo ? "Sem data definida: escolha o valor que cabe no seu bolso." : falta <= 0 ? (lista ? `Cadastre as ${esc(unid)} dos ${esc(m.unidade || "itens")} para calcular.` : "Já está completo.") : "";
     const u = $("[data-usar]", el); if (u) u.onclick = () => { f.qtd.value = din ? paraCampo(sug / 100) : paraCampo(sug); atualizar(); };
-    if (!tituloTocado) f.titulo.value = p.qtd ? `${verbo ? verbo + " " : ""}${din ? fmtR(p.qtd).replace(",00", "") : fmtN(p.qtd) + " " + unid}${din && tipo === "compra" ? " para " + nome : " · " + nome}` : `${verbo ? verbo + " · " : ""}${nome}`;
+    if (!tituloTocado) f.titulo.value = p.qtd ? `${verbo ? verbo + " " : ""}${din ? fmtR(p.qtd).replace(",00", "") : fmtN(p.qtd) + " " + unid}${tipo === "compra" ? " para " + nome : tipo === "custo" ? " para " + nome : " · " + nome}` : `${verbo ? verbo + " · " : ""}${nome}`;
     const prev = p.qtd > 0 ? previsaoPlanos(planosDe(tipo, o.id), falta, p) : null;
     $("[data-prev]", el).innerHTML = p.qtd > 0 && falta > 0 ? (prev ? `Assim você chega lá em <b>${dataBR(prev)}</b>${prazo ? (prev <= prazo ? ` <span class="chip ok">antes do prazo</span>` : ` <span class="chip ruim">depois do prazo</span>`) : ""}` : "Com esse valor, leva mais de 10 anos.") : "";
   };
@@ -721,6 +821,569 @@ function abrirPlano(tipo, o) {
     S.d.afazeres.push({ id: novoId(), titulo: f.titulo.value.trim() || nome, data: p.data, hora, repete: p.repete, aviso: hora ? 0 : null, cat: o.cat, feitos: {}, liga: { tipo, id: o.id, qtd: p.qtd }, ate: prazo || null });
     gravar(); fechar(); aviso("Plano criado. Ele aparece nos afazeres do dia.");
   };
+}
+
+/* ================= METAS 3.0: modelos, etapas, diário, conselheiro ================= */
+// Cada modelo sugere como medir, as etapas (com a posição no tempo entre o início e o prazo, de 0 a 1),
+// um afazer de rotina e estratégias para o conselheiro.
+const MODELOS = {
+  prova: { nome: "Prova ou concurso", ic: "graduation-cap", desc: "estudo e simulados", tipo: "etapas", cat: "Estudos", ph: "Ex.: Passar no Exame de Suficiência", rotPrazo: "Data da prova", prazoData: true,
+    etapas: [["Ler o edital e listar as matérias", 0.04], ["Montar o cronograma por matéria", 0.08], ["Estudar todas as matérias do edital", 0.7], ["Fazer provas anteriores (simulados)", 0.85], ["Revisar as matérias mais fracas", 0.96], ["Véspera: descanso, documentos e local da prova", 1]],
+    rotina: { titulo: "Estudar 1h30", repete: "util", hora: "19:30" },
+    dicas: ["Resolva questões de provas anteriores logo depois de cada matéria: fixa mais do que reler a teoria.", "Faça os simulados em condições de prova: mesmo tempo, sem consulta e no mesmo horário da prova.", "Anote no diário as matérias em que você mais erra. A revisão final deve focar nelas.", "Estudo curto todo dia rende mais do que muitas horas só no fim de semana.", "Nas duas últimas semanas, pare de ver conteúdo novo: revise e faça questões."] },
+  cargo: { nome: "Subir de cargo", ic: "trending-up", desc: "competências e entregas", tipo: "etapas", cat: "Trabalho", ph: "Ex.: Ser promovido a Analista Sênior", prazoData: true,
+    etapas: [["Conversar com o gestor sobre o plano de carreira", 0.08], ["Listar as competências exigidas no cargo desejado", 0.15], ["Fazer um curso ou certificação da área", 0.5], ["Assumir uma responsabilidade nova", 0.6], ["Registrar entregas com resultado (com números)", 0.8], ["Pedir feedback ao gestor", 0.88], ["Conversa de promoção", 1]],
+    rotina: { titulo: "Anotar uma entrega da semana", repete: "semanal", hora: "", diaSem: 5 },
+    dicas: ["Registre no diário cada entrega que deu resultado, com números. Na conversa de promoção isso pesa mais que o tempo de casa.", "Pergunte ao gestor com clareza: o que falta para eu chegar ao próximo nível?", "Resolver um problema que ninguém quer resolver é um caminho rápido para ser lembrado.", "Ensinar um colega mostra domínio do assunto e postura de quem está pronto para subir.", "Revise a meta com o gestor a cada 3 meses."] },
+  compra: { nome: "Comprar algo", ic: "shopping-bag", desc: "juntar e pesquisar preço", tipo: "valor", cat: "Casa", ph: "Ex.: Computador com 2 monitores", rotAlvo: "Quanto custa (R$)", prazoData: true,
+    etapas: [["Definir o modelo ou a configuração", 0.1], ["Pesquisar preço em 3 lojas", 0.3], ["Juntar o dinheiro", 0.95], ["Comprar", 1]],
+    dicas: ["Compre à vista quando puder: o desconto costuma valer mais que o parcelamento sem juros.", "Pesquise o preço em datas de promoção e use um comparador de preços.", "Se der, compre em etapas: o principal primeiro, os acessórios depois.", "Guarde o dinheiro da meta numa conta separada para não misturar com o do dia a dia."] },
+  dinheiro: { nome: "Juntar dinheiro", ic: "piggy-bank", desc: "depósitos e ritmo", tipo: "valor", cat: "Finanças", ph: "Ex.: Reserva de emergência", rotAlvo: "Quanto juntar (R$)",
+    etapas: [["Definir quanto guardar por mês", 0.03], ["Abrir uma conta ou caixinha só para a meta", 0.06], ["Chegar na metade", 0.5], ["Completar a meta", 1]],
+    dicas: ["Guarde no dia em que o salário cai, antes de gastar: pague-se primeiro.", "Deixe o dinheiro rendendo num lugar com liquidez diária, separado da conta do dia a dia.", "Dinheiro extra (13º, bônus, restituição) acelera muito: destine uma parte para a meta.", "Se um mês apertar, guarde menos, mas não pule: manter o hábito é o que importa."] },
+  leitura: { nome: "Leitura", ic: "book-open", desc: "livros e páginas", tipo: "lista", unidade: "livros", medida: "páginas", cat: "Estudos", ph: "Ex.: Ler 12 livros", rotAlvo: "Quantos livros", etapas: [],
+    rotina: { titulo: "Ler 20 páginas", repete: "diario", hora: "21:00", qtd: 20 },
+    dicas: ["Leia sempre no mesmo horário, depois de algo que você já faz todo dia.", "20 páginas por dia dão cerca de um livro a cada duas semanas.", "Anote no diário uma ideia de cada livro: ajuda a lembrar e a aplicar.", "Livro chato? Pode trocar. A meta é ler, não sofrer."] },
+  habito: { nome: "Hábito", ic: "repeat", desc: "frequência e sequência", tipo: "numero", unidade: "vezes", cat: "Saúde", ph: "Ex.: Treinar 150 vezes no ano", rotAlvo: "Quantas vezes", etapas: [],
+    rotina: { titulo: "", repete: "util", hora: "", qtd: 1 },
+    dicas: ["Comece pequeno: 10 minutos feitos valem mais que 1 hora planejada e não feita.", "Nunca falhe duas vezes seguidas. Falhou hoje? Amanhã é obrigatório.", "Deixe tudo preparado na véspera (roupa, material): diminui a desculpa.", "Junte o hábito a algo que você já faz todo dia."] },
+  cnh: { nome: "Tirar a CNH", ic: "car", desc: "autoescola e provas", tipo: "etapas", cat: "Pessoal", ph: "Ex.: Tirar a carteira de carro", prazoData: true, custo: true,
+    etapas: [["Pesquisar autoescolas e preços", 0.05], ["Matricular e abrir o processo no Detran", 0.1], ["Exame médico e psicotécnico", 0.18], ["Aulas teóricas", 0.35], ["Prova teórica", 0.45], ["Aulas práticas", 0.8], ["Prova prática", 1]],
+    dicas: ["Faça simulados da prova teórica no celular: há apps gratuitos com questões das provas.", "Marque as aulas práticas em sequência, sem grandes intervalos: o aprendizado fixa melhor.", "Pergunte à autoescola o custo total (taxas, exames, aulas extras) para não ter surpresa.", "Treine o percurso da prova prática, se a autoescola permitir."] },
+  curso: { nome: "Curso ou certificação", ic: "laptop", desc: "módulos e certificado", tipo: "etapas", cat: "Estudos", ph: "Ex.: Certificação em Reforma Tributária", prazoData: true, custo: true,
+    etapas: [["Escolher o curso", 0.05], ["Fazer a matrícula", 0.1], ["Concluir os módulos", 0.8], ["Trabalho ou prova final", 0.95], ["Pegar o certificado", 1]],
+    rotina: { titulo: "Assistir aulas do curso", repete: "util", hora: "20:00" },
+    dicas: ["Defina dias e horários fixos para as aulas, como um compromisso.", "Ao fim de cada módulo, anote no diário o que você vai usar no trabalho.", "Coloque o certificado no LinkedIn e no currículo assim que sair."] },
+  saude: { nome: "Saúde e peso", ic: "heart-pulse", desc: "medidas e rotina", tipo: "numero", unidade: "kg", cat: "Saúde", ph: "Ex.: Perder 8 kg", rotAlvo: "Quantos kg",
+    etapas: [["Consulta ou avaliação inicial", 0.03], ["Definir a rotina de treino", 0.07], ["Ajustar a alimentação", 0.1], ["Reavaliação no meio do caminho", 0.5], ["Reavaliação final", 1]],
+    rotina: { titulo: "Treinar", repete: "util", hora: "" },
+    dicas: ["Registre o peso sempre no mesmo dia da semana e no mesmo horário.", "Perder de 0,5 a 1 kg por semana é um ritmo sustentável.", "Sono e água contam tanto quanto treino e alimentação.", "Procure orientação profissional antes de mudanças grandes na dieta ou no treino."] },
+  viagem: { nome: "Viagem", ic: "plane", desc: "orçamento e reservas", tipo: "etapas", cat: "Família", ph: "Ex.: Férias em família na praia", prazoData: true, custo: true, rotPrazo: "Data da viagem",
+    etapas: [["Escolher destino e datas", 0.1], ["Definir o orçamento", 0.15], ["Juntar o dinheiro", 0.7], ["Reservar passagem e hospedagem", 0.75], ["Roteiro e documentos", 0.92], ["Viajar!", 1]],
+    dicas: ["Compre passagens com antecedência e compare datas próximas: a diferença de preço é grande.", "Some tudo no custo: transporte, hospedagem, alimentação, passeios e uma reserva para imprevistos.", "Viajar fora da alta temporada pode sair bem mais barato."] },
+  negocio: { nome: "Abrir negócio ou MEI", ic: "briefcase", desc: "formalização e clientes", tipo: "etapas", cat: "Trabalho", ph: "Ex.: Abrir meu MEI e ter 5 clientes", prazoData: true, custo: true,
+    etapas: [["Definir o produto ou serviço", 0.1], ["Pesquisar o mercado e os preços", 0.25], ["Formalizar (MEI ou CNPJ)", 0.4], ["Montar a divulgação (Instagram, WhatsApp)", 0.6], ["Conseguir o primeiro cliente", 0.8], ["Criar uma rotina de vendas", 1]],
+    rotina: { titulo: "Divulgar e prospectar clientes", repete: "util", hora: "" },
+    dicas: ["Comece vendendo para quem já te conhece: o primeiro cliente costuma vir da sua rede.", "Defina o preço pensando no custo e no seu tempo, não só no que o concorrente cobra.", "Separe a conta da empresa da conta pessoal desde o primeiro dia.", "Peça depoimentos aos primeiros clientes: ajudam a fechar os próximos."] },
+  reforma: { nome: "Mudança ou reforma", ic: "house", desc: "orçamentos e execução", tipo: "etapas", cat: "Casa", ph: "Ex.: Montar o escritório em casa", prazoData: true, custo: true,
+    etapas: [["Listar o que precisa ser feito", 0.05], ["Pegar 3 orçamentos", 0.2], ["Juntar o dinheiro", 0.6], ["Comprar o material", 0.7], ["Execução", 0.95], ["Arrumação final", 1]],
+    dicas: ["Peça orçamentos detalhados e por escrito.", "Some de 10% a 15% ao custo para imprevistos.", "Faça por cômodo ou por etapa, se o dinheiro não der para tudo de uma vez."] },
+  personalizada: { nome: "Personalizada", ic: "sparkles", desc: "você monta as etapas", tipo: "etapas", cat: "Pessoal", ph: "Ex.: Tirar o passaporte", prazoData: true, etapas: [],
+    dicas: ["Divida a meta em passos pequenos, que deem para fazer em uma semana.", "Escreva no diário o que te atrapalhou: na próxima, você já sabe onde mexer.", "Conte a meta para alguém de confiança: ser cobrado ajuda a não desistir."] },
+};
+const modeloDe = (m) => {
+  const u = m && m.modelo && S.d.modelos.find((x) => x.id === m.modelo);
+  if (u) { const b = MODELOS[u.base] || MODELOS.personalizada; return { ...b, ...u, dicas: b.dicas, rotina: u.rotina || b.rotina }; }
+  return MODELOS[m && m.modelo] || MODELOS.personalizada;
+};
+const ativa = (m) => !m.encerrada;
+const submetas = (m) => S.d.metas.filter((x) => x.pai === m.id);
+const metaPai = (m) => (m.pai && S.d.metas.find((x) => x.id === m.pai)) || null;
+const descendeDe = (x, m) => { let p = x, n = 0; while (p && p.pai && n++ < 20) { if (p.pai === m.id) return true; p = S.d.metas.find((y) => y.id === p.pai); } return false; };
+const subConcluida = (s) => (s.encerrada ? s.encerrada.status === "atingida" : progresso(s).completa);
+const totalEtapas = (m) => m.etapas.length + submetas(m).length;
+const guardadoCusto = (m) => (m.custoRegs || []).reduce((s, r) => s + (r.valor || 0), 0);
+const etapasOrdenadas = (m) => [...m.etapas.filter((e) => e.feito).sort((a, b) => (a.feitoEm || "").localeCompare(b.feitoEm || "")), ...m.etapas.filter((e) => !e.feito).sort((a, b) => (a.prazo || "9999").localeCompare(b.prazo || "9999"))];
+const proximaEtapa = (m) => m.etapas.filter((e) => !e.feito).sort((a, b) => (a.prazo || "9999").localeCompare(b.prazo || "9999"))[0] || null;
+const hashTxt = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+const NOTAS = ["", "😞", "😕", "😐", "🙂", "😄"];
+const mesAno = (iso) => `${MESES[Number(iso.slice(5, 7)) - 1].slice(0, 3)}/${iso.slice(2, 4)}`;
+const TIPOS_DIARIO = { evolucao: ["Evolução", "trending-up"], lembrete: ["Lembrete", "bell"], dificuldade: ["Dificuldade", "alert-triangle"], vitoria: ["Vitória", "trophy"], revisao: ["Revisão da semana", "calendar-check"], adiamento: ["Prazo adiado", "calendar-clock"] };
+const ENC = {
+  atingida: { rot: "Atingida", tit: "Meta atingida", ic: "trophy", cls: "ok", emoji: "🏆", porque: "Como você conseguiu?" },
+  nao: { rot: "Não atingida", tit: "Meta não atingida", ic: "x-circle", cls: "ruim", emoji: "😔", porque: "Por que não deu certo?" },
+  desisti: { rot: "Desisti", tit: "Você desistiu desta meta", ic: "flag", cls: "neutro", emoji: "🏳️", porque: "Por que desistiu?" },
+};
+const rotuloEnc = (m) => `${ENC[m.encerrada.status].rot} em ${dataCurta(m.encerrada.data)}`;
+function necessidadeValor(falta, dias) {
+  const [div, per] = dias > 62 ? [dias / 30.44, "mês"] : dias > 14 ? [dias / 7, "semana"] : [dias, "dia"];
+  return `${fmtR(Math.ceil(falta / Math.max(div, 1) / 100) * 100)} por ${per}`;
+}
+// quanto do tempo entre o início e o prazo cada etapa ocupa (para salvar modelo e "tentar de novo")
+function fracoesEtapas(m) {
+  const tot = Math.max(1, diffDias(m.inicio, m.prazo));
+  return m.etapas.slice().sort((a, b) => (a.prazo || "9999").localeCompare(b.prazo || "9999")).map((e) => [e.texto, e.prazo ? Math.max(0, Math.min(1, diffDias(m.inicio, e.prazo) / tot)) : null]);
+}
+// última vez que algo aconteceu na meta (anotação, etapa, registro, rotina feita…)
+function ultimaAtividade(m, n = 0) {
+  const ds = [m.criadaEm || m.inicio];
+  m.diario.forEach((x) => ds.push(x.data));
+  m.etapas.forEach((e) => e.feitoEm && ds.push(e.feitoEm));
+  m.regs.forEach((r) => ds.push(r.data));
+  (m.custoRegs || []).forEach((r) => ds.push(r.data));
+  m.itens.forEach((i) => { if (i.feitoEm) ds.push(i.feitoEm); (i.leituras || []).forEach((l) => ds.push(l.dia)); });
+  if (m.feitaEm) ds.push(m.feitaEm);
+  m.eventos.forEach((e) => ds.push(e.d));
+  S.d.afazeres.filter((a) => a.liga && a.liga.id === m.id).forEach((a) => Object.keys(a.feitos).forEach((d) => ds.push(d)));
+  if (n < 5) submetas(m).forEach((s) => ds.push(ultimaAtividade(s, n + 1)));
+  return ds.filter((d) => d && d <= hoje()).sort().pop() || hoje();
+}
+// quanto da rotina (afazeres ligados à meta) foi cumprido nos últimos 30 dias
+function cumprimentoRotina(m) {
+  const planos = S.d.afazeres.filter((a) => a.liga && a.liga.id === m.id && a.repete !== "nao");
+  let n = 0, f = 0;
+  for (let i = 1; i <= 30; i++) { const d = somaDias(hoje(), -i); for (const a of planos) if (repeteNoDia(a, d)) { n++; if (a.feitos[d]) f++; } }
+  return n >= 4 ? { n, f, pct: f / n } : null;
+}
+// caminhos de quanto guardar por mês e quando termina
+function cenarios(falta, prazo) {
+  if (falta <= 0) return [];
+  const meses = prazo && prazo > hoje() ? Math.max(1, diffDias(hoje(), prazo) / 30.44) : 6;
+  const base = falta / meses, arred = (v) => Math.max(5000, Math.ceil(v / 5000) * 5000);
+  return [...new Set([arred(base * 1.35), arred(base), arred(base * 0.7)])].sort((a, b) => b - a).map((v) => {
+    const n = Math.ceil(falta / v), dt = dataDe(hoje()); dt.setMonth(dt.getMonth() + n);
+    return { v, n, data: isoDe(dt), noPrazo: !prazo || isoDe(dt) <= prazo };
+  });
+}
+
+/* ---------- conselheiro ---------- */
+function analise(m) {
+  const r = ritmoMeta(m), p = r.p, d = r.d, its = [], M = modeloDe(m);
+  const add = (pr, icone, cor, t, s, acao) => its.push({ pr, ic: icone, cor, t, s, acao });
+  const semMedida = m.tipo === "simples" || (m.tipo === "etapas" && !totalEtapas(m));
+  if (p.completa) add(0, "trophy", "ok", "Meta alcançada! 🎉", m.recompensa ? `Hora da recompensa: ${m.recompensa}. Encerre a meta para registrar como você conseguiu.` : "Encerre a meta para registrar como você conseguiu e o que aprendeu.", "encerrar");
+  else if (d < 0) add(0, "alert-triangle", "ruim", `O prazo venceu há ${plural(-d, "dia", "dias")}.`, "Adie com um novo prazo ou encerre e registre o porquê.", "encerrar");
+  else if (hoje() < m.inicio) add(5, "calendar-clock", "neutro", `A meta começa em ${dataBR(m.inicio)}.`, "Use esse tempo para planejar as etapas.");
+  else if (r.esp > 0 && !semMedida) {
+    const vc = Math.round(p.pct * 100), es = Math.round(r.esp * 100);
+    if (r.cls === "ok") add(3, "circle-check", "ok", "Você está à frente do ritmo.", `Está em ${vc}%; pelo prazo, o esperado hoje seria ${es}%.`);
+    else if (r.cls === "bom") add(3, "circle-check", "bom", "Você está no ritmo.", `Está em ${vc}%; pelo prazo, o esperado hoje seria ${es}%.`);
+    else add(1, "trending-up", "ruim", "Você está atrás do ritmo.", `Está em ${vc}%; pelo prazo, o esperado hoje seria ${es}%.`);
+  }
+  if (!p.completa && r.prev && d >= 0) add(4, "calendar", /não chega|só termina/.test(r.prev) ? "ruim" : "neutro", r.prev + ".", "");
+  if (!p.completa) {
+    const pe = proximaEtapa(m);
+    if (pe && pe.prazo && pe.prazo < hoje()) add(1, "alert-triangle", "ruim", `Etapa atrasada: ${pe.texto}.`, `Era até ${dataBR(pe.prazo)}. Faça hoje ou ajuste o prazo da etapa no ⋮.`);
+    else if (pe) { const dd = pe.prazo ? diffDias(hoje(), pe.prazo) : null; add(2, "arrow-right", "bom", `Próximo passo: ${pe.texto}.`, pe.prazo ? `Até ${dataBR(pe.prazo)} · ${dd === 0 ? "é hoje" : "faltam " + plural(dd, "dia", "dias")}.` : "Sem prazo. Toque no ⋮ da etapa para colocar uma data."); }
+    else if (m.tipo === "etapas" && !totalEtapas(m)) add(1, "list-checks", "amar", "Divida a meta em etapas.", "Qual é o primeiro passo? Adicione as etapas abaixo, cada uma com uma data.");
+    else if (m.tipo === "lista") {
+      const at = m.itens.find((i) => !i.feito);
+      if (at) add(2, "arrow-right", "bom", `Próximo: ${at.texto}.`, at.total ? `${fmtN(lidasItem(at))} de ${fmtN(at.total)} ${m.medida || "páginas"}.` : "");
+      else if (m.itens.length < m.alvo) add(2, "arrow-right", "amar", `Escolha o próximo ${(m.unidade || "item").replace(/s$/, "")}.`, `Faltam ${plural(Math.round(m.alvo) - m.itens.length, "item", "itens")} para escolher.`);
+    }
+    if ((m.tipo === "valor" || m.tipo === "numero") && !planosDe("meta", m.id).length && d >= 0) add(2, "calendar-clock", "amar", "Crie um plano para não depender da memória.", r.prev && /não chega/.test(r.prev) ? "Um afazer que se repete e soma sozinho na meta cada vez que você marcar." : `Para chegar no prazo: ${necessidade(m, Math.max(0, p.alvo - p.feito))}.`, "plano");
+    const dias = diffDias(ultimaAtividade(m), hoje());
+    if (dias >= 14 && hoje() >= m.inicio) add(1, "clock", "amar", `Faz ${dias} dias sem nenhum avanço ou anotação.`, m.motivo ? `Lembre do seu porquê: “${m.motivo}”.` : "Metas paradas por mais de 2 semanas costumam esfriar. Dê um passo pequeno hoje.");
+    if (d >= 0 && d <= 30 && p.pct < 0.7 && r.cls !== "ok") { const k = its.findIndex((x) => x.t === "Você está atrás do ritmo."); if (k >= 0) its.splice(k, 1); }
+    if (d >= 0 && d <= 30 && p.pct < 0.7 && r.cls !== "ok") add(1, "alert-triangle", "amar", `Faltam só ${plural(d, "dia", "dias")} e você está em ${Math.round(p.pct * 100)}%.`, "Foque no essencial ou adie o prazo com calma, registrando o porquê.");
+    const semana = m.etapas.filter((e) => !e.feito && e.prazo && e.prazo >= hoje() && diffDias(hoje(), e.prazo) <= 7 && e !== pe);
+    if (semana.length) add(3, "flag", "neutro", `${semana.length === 1 ? "Outra etapa vence" : semana.length + " outras etapas vencem"} nos próximos 7 dias.`, semana.map((e) => e.texto).join(" · "));
+    if (m.custo) {
+      const g = guardadoCusto(m), f = m.custo - g, temPlano = planosDe("custo", m.id).length;
+      if (f > 0) add(3, "coins", temPlano ? "neutro" : "amar", `Custo: faltam ${fmtR(f)} de ${fmtR(m.custo)}.`, d > 0 ? `Para ter tudo até o prazo: ${necessidadeValor(f, d)}.${temPlano ? "" : " Toque para criar um plano."}` : "", temPlano ? null : "planoCusto");
+      else add(4, "coins", "ok", "O dinheiro do custo já está guardado. 👏", "");
+    }
+    const cr = cumprimentoRotina(m);
+    if (cr && cr.pct < 0.5) add(2, "repeat", "ruim", `Você cumpriu ${Math.round(cr.pct * 100)}% da rotina nos últimos 30 dias.`, "Se está pesado, diminua a frequência ou o tamanho: melhor pouco e sempre.");
+    else if (cr && cr.pct >= 0.8) add(5, "flame", "ok", `Rotina firme: ${Math.round(cr.pct * 100)}% cumprida nos últimos 30 dias.`, "É isso que faz a meta andar. Continue.");
+    const rev = m.diario.filter((x) => x.tipo === "revisao" && x.nota).sort((a, b) => b.data.localeCompare(a.data))[0];
+    if (rev && rev.nota <= 2 && diffDias(rev.data, hoje()) <= 10) add(2, "message-square", "amar", `Na última revisão você deu nota ${NOTAS[rev.nota]}.`, rev.texto ? `Você escreveu: “${rev.texto}”` : "O que está travando? Anote no diário ou peça uma estratégia ao Claude.");
+    if (m.recompensa && p.pct >= 0.75) add(4, "gift", "ok", "Falta pouco para a recompensa!", m.recompensa);
+    const subs = submetas(m);
+    if (subs.length) { const atr = subs.filter((s) => ativa(s) && ritmoMeta(s).cls === "ruim"); add(3, "git-branch", atr.length ? "amar" : "neutro", `${subs.filter(subConcluida).length} de ${subs.length} submetas concluídas.`, atr.length ? `Atrasada: ${atr.map((s) => s.titulo).join(", ")}.` : ""); }
+  }
+  its.sort((a, b) => a.pr - b.pr);
+  const lista = its.slice(0, 5);
+  const dicas = M.dicas || MODELOS.personalizada.dicas;
+  lista.push({ ic: "lightbulb", cor: "dica", t: "Estratégia:", s: dicas[(Math.floor(diffDias("2026-01-01", hoje()) / 3) + hashTxt(m.id)) % dicas.length], estr: true });
+  return { st: r.st, cls: r.cls, itens: lista };
+}
+const COR_CM = { ok: "#DDF2E6", bom: "var(--fundo-suave)", ruim: "#FBE3E1", amar: "#FFF1D6", neutro: "var(--cinza-claro)", dica: "#FFF6CC" };
+const COR_CM_TX = { ok: "#17663F", bom: "var(--destaque)", ruim: "#A1261D", amar: "#8A5A00", neutro: "#555", dica: "#8A6D00" };
+function blocoConselheiro(m) {
+  const a = analise(m);
+  let cen = "";
+  const tipoCen = m.tipo === "valor" && !progresso(m).completa ? "meta" : m.custo && guardadoCusto(m) < m.custo ? "custo" : null;
+  if (tipoCen) {
+    const falta = tipoCen === "meta" ? faltaAlvo("meta", m) : m.custo - guardadoCusto(m), cs = cenarios(falta, m.prazo);
+    if (cs.length) cen = `<div class="cen-tit">Caminhos para ${tipoCen === "meta" ? "chegar lá" : "juntar o custo"} · toque para criar o plano</div>
+      <div class="cen">${cs.map((c) => `<button data-cen="${tipoCen}" data-v="${c.v}" class="${c.noPrazo ? "" : "fora"}"><b>${fmtR(c.v).replace(",00", "")}</b>por mês<span>${c.noPrazo ? "termina" : "só termina"} em <b>${mesAno(c.data)}</b></span></button>`).join("")}</div>`;
+  }
+  return `<section class="conselheiro"><div class="cons-cab"><b>${ic("compass")} Conselheiro</b><span class="chip ${a.cls}">${esc(a.st)}</span></div>
+    ${a.itens.map((x) => `<div class="cm${x.acao ? " acao" : ""}"${x.acao ? ` data-cons="${x.acao}" role="button" tabindex="0"` : ""}><span class="cm-ic" style="background:${COR_CM[x.cor] || COR_CM.neutro};color:${COR_CM_TX[x.cor] || COR_CM_TX.neutro}">${ic(x.ic)}</span><div class="cm-t">${x.estr ? `<b>${x.t}</b> ${esc(x.s)}` : `${esc(x.t)}${x.s ? `<small>${esc(x.s)}</small>` : ""}`}</div>${x.acao ? ic("chevron-right") : ""}</div>`).join("")}
+    ${cen}
+    <button class="btn claude" data-claude>${ic("sparkles")} Pedir estratégia ao Claude</button></section>`;
+}
+function acoesMeta(m) {
+  return `<div class="acoes-meta">
+    ${m.encerrada ? "" : `<button data-ac="foco" class="${m.foco ? "on" : ""}">${ic("star")}${m.foco ? "Em foco" : "Pôr em foco"}</button>`}
+    <button data-ac="anotar">${ic("message-square")}Anotar</button>
+    <button data-ac="compartilhar">${ic("share-2")}Compartilhar</button>
+    <button data-ac="mais">${ic("ellipsis-vertical")}Mais</button></div>`;
+}
+function bannerEncerrada(m) {
+  const e = m.encerrada, E = ENC[e.status];
+  return `<section class="enc-banner ${E.cls}"><div class="enc-cab">${ic(E.ic)}<b>${E.tit}</b><small>${dataBR(e.data)}</small></div>
+    ${e.porque ? `<p><b>${E.porque}</b> ${esc(e.porque)}</p>` : `<p class="dica">Você não escreveu o porquê. Toque em Editar para registrar.</p>`}
+    ${e.aprendi ? `<p><b>O que aprendi:</b> ${esc(e.aprendi)}</p>` : ""}
+    <div class="enc-bts"><button class="mini-bt" data-enc-editar>${ic("pencil")} Editar</button><button class="mini-bt" data-reabrir>${ic("repeat")} Reabrir</button>${e.status !== "atingida" ? `<button class="mini-bt" data-tentar>${ic("target")} Tentar de novo</button>` : ""}</div>
+    <button class="btn claude" data-claude style="margin-top:10px">${ic("sparkles")} Pedir ao Claude: o que aprender com essa meta</button></section>`;
+}
+function blocoEtapas(m) {
+  const ord = etapasOrdenadas(m), pe = proximaEtapa(m);
+  return `<section class="bloco" data-bloco-etapas><div class="bloco-cab"><b>${ic("list-checks")} Etapas</b><span>${m.etapas.filter((e) => e.feito).length}/${m.etapas.length}</span></div>
+    ${ord.length ? ord.map((e) => { const atr = !e.feito && e.prazo && e.prazo < hoje(); return `<div class="etapa${e.feito ? " feito" : ""}${e === pe ? " atual" : ""}"><button class="marca" data-etapa="${e.id}" aria-label="${e.feito ? "Desmarcar etapa" : "Marcar etapa como feita"}"><i>${e.feito ? ic("check") : ""}</i></button>
+      <span class="t"><span class="et-txt">${esc(e.texto)}</span><small class="${atr ? "vencido" : ""}">${e.feito ? `concluída em ${dataCurta(e.feitoEm)}` : e.prazo ? `${atr ? "atrasada · era até" : "até"} ${dataCurta(e.prazo)}${e === pe ? " · próximo passo" : ""}` : "sem prazo"}</small>${e.nota ? `<small class="et-nota">${esc(e.nota)}</small>` : ""}</span>
+      <button class="rm" data-menu-etapa="${e.id}" aria-label="Opções da etapa">${ic("ellipsis-vertical")}</button></div>`; }).join("") : `<p class="dica" style="margin:0 0 8px">Nenhuma etapa ainda. Divida a meta em passos menores, cada um com uma data.</p>`}
+    <form class="add-linha com-data" data-add-etapa><input name="t" maxlength="120" placeholder="Nova etapa…" required aria-label="Nova etapa"><input name="d" type="date" aria-label="Prazo da etapa" max="${m.prazo}"><button class="btn preto" aria-label="Adicionar etapa">${ic("plus")}</button></form></section>`;
+}
+function blocoDiario(m, todos) {
+  const ents = m.diario.slice().sort((a, b) => b.data.localeCompare(a.data) || (b.criado || 0) - (a.criado || 0));
+  const mostra = todos ? ents : ents.slice(0, 4);
+  return `<section class="bloco" data-bloco-diario><div class="bloco-cab"><b>${ic("message-square")} Diário da meta</b><span>${ents.length}</span></div>
+    <form data-add-diario class="diario-form"><div class="d-tipos">${["evolucao", "lembrete", "dificuldade", "vitoria"].map((k, i) => `<button type="button" data-dt="${k}" class="${i === 0 ? "sel" : ""}">${TIPOS_DIARIO[k][0]}</button>`).join("")}</div>
+      <textarea name="t" rows="2" maxlength="1000" placeholder="Como está indo? Anote sua evolução, algo para lembrar, uma dificuldade ou uma vitória." required aria-label="Anotação"></textarea>
+      <button class="btn preto">${ic("plus")} Anotar</button></form>
+    ${mostra.map((x) => { const T = TIPOS_DIARIO[x.tipo] || ["Anotação", "message-square"]; return `<div class="d-ent t-${x.tipo}"><div class="d-cab"><span class="d-tag">${ic(T[1])}${T[0]}${x.nota ? " " + NOTAS[x.nota] : ""}</span><small>${dataBR(x.data)}</small>${x.tipo === "adiamento" ? "" : `<button class="rm" data-menu-diario="${x.id}" aria-label="Opções da anotação">${ic("ellipsis-vertical")}</button>`}</div>${x.texto ? `<p>${esc(x.texto)}</p>` : ""}</div>`; }).join("")}
+    ${!todos && ents.length > 4 ? `<button class="ver-mais" data-diario-todos>Ver as ${ents.length} anotações</button>` : ""}</section>`;
+}
+function blocoSubmetas(m) {
+  const subs = submetas(m);
+  return `<section class="bloco"><div class="bloco-cab"><b>${ic("git-branch")} Submetas</b><button class="mini-bt" data-nova-sub>${ic("plus")} Criar</button></div>
+    ${subs.length ? subs.map((s) => { const p = progresso(s); return `<button class="sub-l" data-abrir-sub="${s.id}"><span class="meio"><b>${esc(s.titulo)}</b><span class="mini-trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i></span><small>${s.encerrada ? rotuloEnc(s) : p.completa ? "concluída" : `${Math.round(p.pct * 100)}% · ${textoPrazo(s)}`}</small></span>${ic("chevron-right")}</button>`; }).join("")
+      : `<p class="dica" style="margin:0">Metas grandes ficam mais fáceis quando divididas. Ex.: “Ter meu escritório” → “Passar no CRC” + “Montar a sala”. Cada submeta concluída conta como uma etapa desta meta.</p>`}</section>`;
+}
+function blocoCusto(m) {
+  const g = guardadoCusto(m), t = m.custo;
+  return `<section class="bloco"><div class="bloco-cab"><b>${ic("coins")} Custo da meta</b><span>${fmtR(t)}</span></div>
+    <span class="mini-trilho grande"><i style="width:${Math.min(100, (g / t) * 100).toFixed(1)}%"></i></span>
+    <p class="dica" style="margin:6px 0 0">${fmtR(g)} guardados · ${g >= t ? "tudo pronto! 🎉" : "faltam " + fmtR(t - g)}</p>
+    <form class="add-linha" data-add-custo style="padding:10px 0 0"><input name="v" inputmode="decimal" placeholder="Somar valor guardado (R$)" required aria-label="Valor guardado"><button class="btn preto" aria-label="Somar">${ic("plus")}</button></form>
+    ${blocoPlano("custo", m)}</section>`;
+}
+// rotina: afazeres ligados a metas de etapas, sim/não (não somam número; só contam como avanço)
+function blocoRotina(m) {
+  const planos = planosDe("meta", m.id), M = modeloDe(m);
+  return `<div class="plano"><div class="plano-cab"><b>${ic("repeat")} Rotina</b><button class="btn preto" data-nova-rotina>${ic("plus")} ${planos.length ? "Outra" : "Criar rotina"}</button></div>
+    ${planos.length ? planos.map((a) => { const pv = proximaVez(a); return `<button class="plano-l" data-plano="${a.id}"><span class="meio"><b>${esc(a.titulo)}</b><small>${descPlano(a)}${pv ? ` · próximo: ${pv === hoje() ? "hoje" : dataCurta(pv)}` : ""}</small></span>${ic("chevron-right")}</button>`; }).join("")
+      : `<p class="dica" style="margin:6px 0 0">Crie um afazer que te leva à meta${M.rotina && M.rotina.titulo ? `, por exemplo “${esc(M.rotina.titulo)}” ${REPETE[M.rotina.repete].toLowerCase()}` : ""}. Ele aparece nos afazeres do dia.</p>`}
+    ${(() => { const cr = cumprimentoRotina(m); return cr ? `<p class="plano-prev">Cumprida ${Math.round(cr.pct * 100)}% das vezes nos últimos 30 dias.</p>` : ""; })()}</div>`;
+}
+
+/* ---------- etapas, diário: editar ---------- */
+function menuEtapa(m, e) {
+  if (!e) return;
+  menuAcoes(e.texto, e.feito ? `Concluída em ${dataBR(e.feitoEm)}` : e.prazo ? `Até ${dataBR(e.prazo)}` : "Sem prazo", () => {
+    const el = abrirCamada(`<h2>Editar etapa</h2><form data-f>
+      <label>Etapa<input name="t" maxlength="120" required value="${esc(e.texto)}"></label>
+      <label>Prazo da etapa<input type="date" name="d" value="${e.prazo || ""}"></label>
+      <label>Comentário da etapa (opcional)<textarea name="n" rows="3" maxlength="500" placeholder="Ex.: falta pagar a taxa">${esc(e.nota)}</textarea></label>
+      <label class="marcar-linha"><input type="checkbox" name="feito" ${e.feito ? "checked" : ""}> Etapa concluída</label>
+      <div class="botoes"><button class="btn preto">${ic("check")} Salvar</button></div></form>`, { aoFechar: refrescar, substituir: true });
+    const f = $("[data-f]", el);
+    f.onsubmit = (ev) => {
+      ev.preventDefault(); const t = f.t.value.trim(); if (!t) return;
+      Object.assign(e, { texto: t, prazo: f.d.value || null, nota: f.n.value.trim() });
+      if (f.feito.checked && !e.feito) e.feitoEm = hoje(); if (!f.feito.checked) delete e.feitoEm;
+      e.feito = f.feito.checked; gravar(); fechar(); aviso("Etapa atualizada");
+    };
+  }, () => { m.etapas = m.etapas.filter((x) => x.id !== e.id); gravar(); fechar(); aviso("Etapa excluída"); });
+}
+function menuDiario(m, x) {
+  if (!x) return;
+  menuAcoes((TIPOS_DIARIO[x.tipo] || ["Anotação"])[0], dataBR(x.data), () => {
+    const e = { tipo: x.tipo };
+    const tipos = x.tipo === "revisao" ? ["revisao"] : ["evolucao", "lembrete", "dificuldade", "vitoria"];
+    const el = abrirCamada(`<h2>Editar anotação</h2><form data-f>
+      <div class="d-tipos" style="margin-bottom:12px">${tipos.map((k) => `<button type="button" data-dt="${k}" class="${k === e.tipo ? "sel" : ""}">${TIPOS_DIARIO[k][0]}</button>`).join("")}</div>
+      ${x.tipo === "revisao" ? `<span class="rot">Nota da semana</span><div class="notas" style="margin-bottom:12px">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-nota="${n}" class="${x.nota === n ? "sel" : ""}">${NOTAS[n]}</button>`).join("")}</div>` : ""}
+      <label>Dia<input type="date" name="d" value="${x.data}" max="${hoje()}"></label>
+      <label>Anotação<textarea name="t" rows="4" maxlength="1000">${esc(x.texto)}</textarea></label>
+      <div class="botoes"><button class="btn preto">${ic("check")} Salvar</button></div></form>`, { aoFechar: refrescar, substituir: true });
+    let nota = x.nota;
+    $$("[data-dt]", el).forEach((b) => (b.onclick = () => { e.tipo = b.dataset.dt; $$("[data-dt]", el).forEach((y) => y.classList.toggle("sel", y === b)); }));
+    $$("[data-nota]", el).forEach((b) => (b.onclick = () => { nota = Number(b.dataset.nota); $$("[data-nota]", el).forEach((y) => y.classList.toggle("sel", y === b)); }));
+    const f = $("[data-f]", el);
+    f.onsubmit = (ev) => { ev.preventDefault(); Object.assign(x, { tipo: e.tipo, data: f.d.value || x.data, texto: f.t.value.trim(), nota }); gravar(); fechar(); aviso("Anotação atualizada"); };
+  }, () => { m.diario = m.diario.filter((y) => y.id !== x.id); gravar(); fechar(); aviso("Anotação excluída"); });
+}
+
+/* ---------- encerrar, adiar, reabrir ---------- */
+function encerrarMeta(m, editando = false) {
+  const e = { st: editando ? m.encerrada.status : progresso(m).completa ? "atingida" : diasAtePrazo(m) < 0 ? "nao" : "adiar" };
+  const ops = editando ? [["atingida", "🏆", "Atingida"], ["nao", "😔", "Não atingida"], ["desisti", "🏳️", "Desisti"]] : [["atingida", "🏆", "Atingida"], ["nao", "😔", "Não atingida"], ["adiar", "📅", "Adiar prazo"], ["desisti", "🏳️", "Desisti"]];
+  const enc = m.encerrada || {};
+  const el = abrirCamada(`<h2>${editando ? "Editar encerramento" : "Encerrar ou adiar"}</h2><p class="dica" style="text-align:center;margin-top:-8px">${esc(m.titulo)}</p><form data-f>
+    <div class="enc-op" style="--n:${ops.length}">${ops.map(([k, em, t]) => `<button type="button" data-st="${k}" class="${k === e.st ? "sel" : ""}"><span>${em}</span>${t}</button>`).join("")}</div>
+    <label data-c-nova>Novo prazo<input type="date" name="nova" min="${somaDias(hoje(), 1)}" value="${somaDias(m.prazo >= hoje() ? m.prazo : hoje(), 30)}"></label>
+    <label><span data-rot-porque>Por quê?</span><textarea name="porque" rows="3" maxlength="1000" placeholder="Escreva com suas palavras">${esc(enc.porque)}</textarea></label>
+    <label data-c-aprendi>O que aprendi / o que faria diferente<textarea name="aprendi" rows="3" maxlength="1000" placeholder="Opcional">${esc(enc.aprendi)}</textarea></label>
+    <div class="botoes"><button class="btn preto" data-salvar>${ic("check")} Salvar</button></div></form>`, { aoFechar: refrescar });
+  const f = $("[data-f]", el);
+  const ui = () => {
+    $$("[data-st]", el).forEach((b) => b.classList.toggle("sel", b.dataset.st === e.st));
+    $("[data-c-nova]", el).hidden = e.st !== "adiar"; $("[data-c-aprendi]", el).hidden = e.st === "adiar";
+    $("[data-rot-porque]", el).textContent = e.st === "adiar" ? "Por que está adiando?" : ENC[e.st].porque;
+    $("[data-salvar]", el).innerHTML = `${ic("check")} ${e.st === "adiar" ? "Adiar prazo" : editando ? "Salvar" : "Encerrar meta"}`;
+  };
+  $$("[data-st]", el).forEach((b) => (b.onclick = () => { e.st = b.dataset.st; ui(); }));
+  ui();
+  f.onsubmit = (ev) => {
+    ev.preventDefault();
+    const porque = f.porque.value.trim();
+    if (e.st === "adiar") {
+      const nova = f.nova.value; if (!nova || nova <= hoje()) return aviso("Escolha um novo prazo depois de hoje.");
+      m.eventos.push({ d: hoje(), t: "adiada", de: m.prazo, para: nova, porque });
+      m.diario.push({ id: novoId(), data: hoje(), tipo: "adiamento", texto: `De ${dataBR(m.prazo)} para ${dataBR(nova)}${porque ? ". " + porque : ""}`, criado: Date.now() });
+      m.prazo = nova; m.prazoTipo = "data"; m.ano = Number(nova.slice(0, 4));
+      planosDe("meta", m.id).concat(planosDe("custo", m.id)).forEach((p) => { if (p.ate) p.ate = nova; });
+      S.d.afazeres.filter((a) => a.liga && a.liga.id === m.id && a.ate && a.ate < nova).forEach((a) => (a.ate = nova));
+      gravar(); fechar(); aviso(`Prazo adiado para ${dataBR(nova)}`); return;
+    }
+    m.encerrada = { status: e.st, data: editando ? enc.data : hoje(), porque, aprendi: f.aprendi.value.trim() };
+    if (!editando) { m.foco = false; m.eventos.push({ d: hoje(), t: "encerrada", st: e.st }); }
+    gravar(); fechar();
+    aviso(editando ? "Encerramento atualizado" : e.st === "atingida" ? "Parabéns! Meta atingida 🏆" : "Meta encerrada. Ela fica no Mural de metas.");
+  };
+}
+function reabrirMeta(m) { delete m.encerrada; m.eventos.push({ d: hoje(), t: "reaberta" }); gravar(); refrescar(); aviso("Meta reaberta"); }
+
+/* ---------- compartilhar e pedir ao Claude ---------- */
+async function copiarTexto(t) {
+  try { await navigator.clipboard.writeText(t); return aviso("Texto copiado"); } catch {}
+  const ta = document.createElement("textarea"); ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy"); aviso("Texto copiado"); } catch { aviso("Não deu para copiar. Selecione o texto e copie."); }
+  ta.remove();
+}
+function textoCompartilhar(m) {
+  const p = progresso(m), n = Math.round(p.pct * 10), pe = proximaEtapa(m);
+  const ult = m.diario.filter((x) => x.texto && x.tipo !== "adiamento").sort((a, b) => b.data.localeCompare(a.data))[0];
+  const L = [`🎯 *${m.titulo}*`, `${"▓".repeat(n)}${"░".repeat(10 - n)} ${Math.round(p.pct * 100)}%`];
+  if (!m.etapas.length) L.push(`📊 ${p.rot}`);
+  if (m.encerrada) L.push(`${ENC[m.encerrada.status].emoji} ${ENC[m.encerrada.status].tit} em ${dataBR(m.encerrada.data)}`);
+  else L.push(`📅 Prazo: ${dataBR(m.prazo)}${diasAtePrazo(m) >= 0 ? ` (faltam ${plural(diasAtePrazo(m), "dia", "dias")})` : ""}`);
+  if (m.etapas.length) L.push(`✅ ${m.etapas.filter((e) => e.feito).length} de ${m.etapas.length} etapas${pe && !m.encerrada ? ` · próximo passo: ${pe.texto}` : ""}`);
+  if (m.motivo) L.push(`💡 Por quê: ${m.motivo}`);
+  if (ult) L.push(`💬 “${ult.texto.slice(0, 160)}${ult.texto.length > 160 ? "…" : ""}”`);
+  L.push("", "_Gestor de Metas_");
+  return L.join("\n");
+}
+function compartilharMeta(m) {
+  const t = textoCompartilhar(m);
+  const el = abrirCamada(`<h2>Compartilhar a meta</h2><div class="prev-share">${esc(t).replace(/\n/g, "<br>")}</div>
+    <div class="botoes"><a class="btn preto" href="https://wa.me/?text=${encodeURIComponent(t)}" target="_blank" rel="noopener">${ic("share-2")} Enviar no WhatsApp</a>
+      ${navigator.share ? `<button class="btn leve" data-sh>${ic("share-2")} Outros apps</button>` : ""}
+      <button class="btn leve" data-cp>${ic("copy")} Copiar texto</button></div>`);
+  const sh = $("[data-sh]", el); if (sh) sh.onclick = async () => { try { await navigator.share({ text: t }); } catch {} };
+  $("[data-cp]", el).onclick = () => copiarTexto(t);
+}
+function resumoMeta(m) {
+  const p = progresso(m), M = modeloDe(m), r = ritmoMeta(m), L = [];
+  L.push("Tenho uma meta pessoal e quero sua ajuda.", "", `Meta: ${m.titulo}`, `Tipo: ${M.nome}`);
+  L.push(`Começo: ${dataBR(m.inicio)} · Prazo: ${dataBR(m.prazo)}${diasAtePrazo(m) >= 0 ? ` (faltam ${plural(diasAtePrazo(m), "dia", "dias")})` : " (prazo vencido)"}`);
+  L.push(`Progresso: ${Math.round(p.pct * 100)}% (${p.rot})`);
+  if (!m.encerrada) L.push(`Situação segundo o app: ${r.st}${r.prev ? ". " + r.prev : ""}`);
+  if (m.motivo) L.push(`Por que essa meta importa para mim: ${m.motivo}`);
+  if (m.recompensa) L.push(`Recompensa ao concluir: ${m.recompensa}`);
+  if (m.custo) L.push(`Custo: ${fmtR(m.custo)} (já guardei ${fmtR(guardadoCusto(m))})`);
+  if (m.etapas.length) { L.push("Etapas:"); etapasOrdenadas(m).forEach((e) => L.push(`${e.feito ? "[feita]" : "[ ]"} ${e.texto}${e.feito ? ` (concluída em ${dataBR(e.feitoEm)})` : e.prazo ? ` (até ${dataBR(e.prazo)})` : ""}${e.nota ? " · " + e.nota : ""}`)); }
+  if (m.tipo === "lista" && m.itens.length) L.push(`${m.unidade || "Itens"}: ${m.itens.map((i) => `${i.texto}${i.feito ? " (feito)" : i.total ? ` (${lidasItem(i)}/${i.total} ${m.medida || ""})` : ""}`).join("; ")}`);
+  const planos = S.d.afazeres.filter((a) => a.liga && a.liga.id === m.id);
+  if (planos.length) L.push(`Rotina/planos: ${planos.map((a) => `${a.titulo} (${descPlano(a)})`).join("; ")}`);
+  const cr = cumprimentoRotina(m); if (cr) L.push(`Cumpri ${Math.round(cr.pct * 100)}% da rotina nos últimos 30 dias.`);
+  const subs = submetas(m); if (subs.length) L.push(`Submetas: ${subs.map((s) => `${s.titulo} (${Math.round(progresso(s).pct * 100)}%)`).join("; ")}`);
+  const pai = metaPai(m); if (pai) L.push(`Faz parte da meta maior: ${pai.titulo}`);
+  const ds = m.diario.slice().sort((a, b) => b.data.localeCompare(a.data)).slice(0, 6);
+  if (ds.length) { L.push("Minhas anotações recentes:"); ds.forEach((x) => L.push(`- ${dataBR(x.data)} (${(TIPOS_DIARIO[x.tipo] || ["Anotação"])[0]}${x.nota ? ", nota " + x.nota + " de 5" : ""}): ${(x.texto || "").slice(0, 220)}`)); }
+  if (m.encerrada) L.push(`Encerrei a meta como "${ENC[m.encerrada.status].rot}" em ${dataBR(m.encerrada.data)}.${m.encerrada.porque ? " Motivo: " + m.encerrada.porque : ""}${m.encerrada.aprendi ? " O que aprendi: " + m.encerrada.aprendi : ""}`);
+  L.push(`Hoje é ${dataBR(hoje())}.`);
+  const t = L.join("\n");
+  return t.length > 2800 ? t.slice(0, 2800) + "…" : t;
+}
+const TXT_PERG = {
+  plano: "Monte um plano prático, semana a semana, para eu cumprir esta meta até o prazo, considerando o que já fiz.",
+  estudo: "Monte um plano de estudo semanal até a data da prova, considerando o que já estudei e as minhas dificuldades.",
+  realista: "O prazo é realista para o que falta? Se não for, qual prazo você sugere e por quê?",
+  acelerar: "Como posso acelerar esta meta sem me sobrecarregar?",
+  dinheiro: "Como posso juntar esse dinheiro mais rápido? Dê ideias práticas de economia e de renda extra.",
+  travado: "Estou travado nesta meta. Me ajude a entender o que pode estar atrapalhando e qual é o menor próximo passo.",
+  evolucao: "Analise minha evolução pelas anotações e pelo progresso. O que está funcionando e o que devo mudar?",
+  licoes: "Esta meta foi encerrada. Me ajude a tirar lições do que aconteceu.",
+  proxima: "Se eu tentar esta meta de novo, como fazer diferente para dar certo?",
+};
+function pedirClaude(m) {
+  const pergs = m.encerrada ? [["licoes", "O que aprender"], ["proxima", "Como fazer melhor na próxima"]]
+    : [[m.modelo === "prova" ? "estudo" : "plano", m.modelo === "prova" ? "Plano de estudo semanal" : "Monte um plano até o prazo"], ["realista", "O prazo é realista?"], ["acelerar", "Como acelerar"], ...(m.tipo === "valor" || m.custo ? [["dinheiro", "Como juntar mais rápido"]] : []), ["travado", "Estou travado"], ["evolucao", "Analise minha evolução"]];
+  const e = { k: pergs[0][0] };
+  const el = abrirCamada(`<h2>Pedir estratégia ao Claude</h2><p class="dica" style="text-align:center;margin-top:-8px">O app monta um resumo da meta e abre o Claude com a pergunta pronta.</p>
+    <span class="rot">O que você quer saber?</span><div class="chips-perg">${pergs.map(([k, t]) => `<button type="button" data-pg="${k}">${t}</button>`).join("")}</div>
+    <label>Ou escreva sua pergunta<textarea name="livre" rows="2" maxlength="400" placeholder="Opcional"></textarea></label>
+    <span class="rot">O que vai junto</span><div class="prev-share" data-prev></div>
+    <div class="botoes"><a class="btn preto" data-abrir target="_blank" rel="noopener">${ic("sparkles")} Abrir no Claude</a><button class="btn leve" data-cp>${ic("copy")} Copiar texto</button></div>
+    <p class="dica" style="text-align:center;margin-top:10px">Nada é enviado sozinho: o Claude abre com o texto pronto e você decide se envia.</p>`);
+  const livre = $("textarea[name=livre]", el);
+  const montar = () => { const q = livre.value.trim(); return `${resumoMeta(m)}\n\n${q ? "Minha pergunta: " + q : TXT_PERG[e.k]}\nResponda em português do Brasil, de forma prática, com passos e datas.`; };
+  const atual = () => {
+    $$("[data-pg]", el).forEach((b) => b.classList.toggle("sel", b.dataset.pg === e.k && !livre.value.trim()));
+    const t = montar(); $("[data-prev]", el).innerHTML = esc(t).replace(/\n/g, "<br>");
+    $("[data-abrir]", el).href = "https://claude.ai/new?q=" + encodeURIComponent(t);
+  };
+  $$("[data-pg]", el).forEach((b) => (b.onclick = () => { e.k = b.dataset.pg; livre.value = ""; atual(); }));
+  livre.oninput = atual;
+  $("[data-cp]", el).onclick = () => copiarTexto(montar());
+  atual();
+}
+
+/* ---------- mais opções, modelo, linha do tempo ---------- */
+function menuMaisMeta(m) {
+  const op = (k, icone, t, s) => `<button class="linha-opc" data-mm="${k}">${bola({ cor: "#3A3FBF", icone })}<span class="meio">${t}<small>${s}</small></span><span class="seta">${ic("chevron-right")}</span></button>`;
+  const el = abrirCamada(`<h2>Mais opções</h2><div class="caixa">
+    ${op("tl", "history", "Linha do tempo", "Tudo o que aconteceu nesta meta")}
+    ${m.encerrada ? op("reabrir", "repeat", "Reabrir meta", "Volta para as metas em andamento") : op("encerrar", "flag", "Encerrar ou adiar", "Atingida, não atingida, adiar prazo ou desistir")}
+    ${!m.etapas.length && m.tipo !== "etapas" ? op("etapas", "list-checks", "Adicionar etapas", "Divida a meta em passos com datas") : ""}
+    ${op("sub", "git-branch", "Criar submeta", "Uma meta menor que faz parte desta")}
+    ${op("modelo", "save", "Salvar como modelo", "Reaproveite o roteiro em outras metas")}
+    ${op("editar", "pencil", "Editar meta", "Nome, prazo, medida, motivo, custo…")}</div>`);
+  $$("[data-mm]", el).forEach((b) => (b.onclick = () => {
+    const k = b.dataset.mm;
+    if (k === "tl") fechar(1, () => telaLinhaTempo(m));
+    if (k === "encerrar") fechar(1, () => encerrarMeta(m));
+    if (k === "reabrir") fechar(1, () => reabrirMeta(m));
+    if (k === "etapas") fechar(1, () => { m.verEtapas = true; refrescar(); setTimeout(() => { const i = $(".camada:last-child [data-add-etapa] input"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 60); });
+    if (k === "sub") fechar(1, () => editarMeta(null, false, { modelo: "personalizada", pai: m.id }));
+    if (k === "modelo") fechar(1, () => salvarModelo(m));
+    if (k === "editar") fechar(1, () => editarMeta(m));
+  }));
+}
+function salvarModelo(m) {
+  const el = abrirCamada(`<h2>Salvar como modelo</h2><p class="dica" style="text-align:center;margin-top:-8px">Guarda o jeito de medir e as etapas desta meta, com a distância entre as datas, para usar em metas novas.</p>
+    <form data-f><label>Nome do modelo<input name="n" maxlength="40" required value="${esc(m.titulo)}"></label>
+    <p class="dica">${plural(m.etapas.length, "etapa será salva", "etapas serão salvas")}.</p>
+    <div class="botoes"><button class="btn preto">${ic("save")} Salvar modelo</button></div></form>`);
+  const f = $("[data-f]", el);
+  f.onsubmit = (ev) => {
+    ev.preventDefault(); const nome = f.n.value.trim(); if (!nome) return;
+    const M = modeloDe(m), rot = S.d.afazeres.find((a) => a.liga && a.liga.id === m.id && a.liga.tipo === "meta");
+    S.d.modelos.push({ id: "u-" + novoId(), nome, base: M.base || (MODELOS[m.modelo] ? m.modelo : "personalizada"), ic: M.ic, desc: plural(m.etapas.length, "etapa", "etapas"), tipo: m.tipo, unidade: m.unidade, medida: m.medida, catId: m.cat, custo: !!m.custo,
+      etapas: fracoesEtapas(m), rotina: rot ? { titulo: rot.titulo, repete: rot.repete, hora: rot.hora, qtd: rot.liga.qtd } : null });
+    gravar(); fechar(); aviso("Modelo salvo. Ele aparece ao criar uma meta nova.");
+  };
+}
+function eventosMeta(m) {
+  const ev = [], push = (d, icone, t, s) => d && ev.push({ d, ic: icone, t, s: s || "" });
+  push(m.criadaEm || m.inicio, "flag", "Meta criada", m.motivo ? `Por quê: ${m.motivo}` : "");
+  m.eventos.forEach((e) => {
+    if (e.t === "adiada") push(e.d, "calendar-clock", `Prazo adiado: ${dataBR(e.de)} → ${dataBR(e.para)}`, e.porque);
+    if (e.t === "prazo") push(e.d, "calendar-clock", `Prazo alterado: ${dataBR(e.de)} → ${dataBR(e.para)}`);
+    if (e.t === "reaberta") push(e.d, "repeat", "Meta reaberta");
+  });
+  m.etapas.forEach((e) => e.feito && push(e.feitoEm, "circle-check", `Etapa concluída: ${e.texto}`, e.nota));
+  m.itens.forEach((i) => i.feito && push(i.feitoEm, "book-open", `Concluiu “${i.texto}”`));
+  m.regs.forEach((r) => push(r.data, m.tipo === "valor" ? "coins" : "trending-up", m.tipo === "valor" ? `Guardou ${fmtR(r.valor)}` : `+${fmtN(r.valor)} ${m.unidade || ""}`, r.nota));
+  (m.custoRegs || []).forEach((r) => push(r.data, "coins", `Guardou ${fmtR(r.valor)} para o custo`, r.nota));
+  submetas(m).forEach((s) => { const dc = s.encerrada ? s.encerrada.data : dataConclusao(s); if (dc && subConcluida(s)) push(dc, "git-branch", `Submeta concluída: ${s.titulo}`); });
+  m.diario.filter((x) => x.tipo !== "adiamento").forEach((x) => { const T = TIPOS_DIARIO[x.tipo] || ["Anotação", "message-square"]; push(x.data, T[1], `${T[0]}${x.nota ? " " + NOTAS[x.nota] : ""}`, x.texto); });
+  if (m.feitaEm) push(m.feitaEm, "trophy", "Meta concluída");
+  if (m.encerrada) push(m.encerrada.data, ENC[m.encerrada.status].ic, ENC[m.encerrada.status].tit, m.encerrada.porque);
+  return ev.sort((a, b) => b.d.localeCompare(a.d));
+}
+function telaLinhaTempo(m) {
+  const ev = eventosMeta(m); let mes = "", html = "";
+  for (const e of ev) {
+    const mm = `${MESES[Number(e.d.slice(5, 7)) - 1]} de ${e.d.slice(0, 4)}`;
+    if (mm !== mes) { html += `<div class="tl-mes">${mm}</div>`; mes = mm; }
+    html += `<div class="tl-ev"><span class="tl-ic">${ic(e.ic)}</span><div><b>${esc(e.t)}</b>${e.s ? `<p>${esc(e.s)}</p>` : ""}<small>${dataBR(e.d)}</small></div></div>`;
+  }
+  const el = abrirCamada(`<header class="topo"><div class="topo-linha"><button class="bt-redondo" data-voltar aria-label="Voltar">${ic("chevron-left")}</button><div class="tit"><b>Linha do tempo</b><small>${esc(m.titulo)}</small></div><span class="bt-redondo vazio"></span></div></header>
+    <div class="corpo"><div class="tl">${html || `<div class="vazio">Nada registrado ainda.</div>`}</div></div>`, { tela: true });
+  $("[data-voltar]", el).onclick = () => fechar();
+}
+
+/* ---------- mural de metas encerradas ---------- */
+function abrirMural(substituir = false) {
+  const enc = S.d.metas.filter((m) => m.encerrada).sort((a, b) => b.encerrada.data.localeCompare(a.encerrada.data));
+  const n = (st) => enc.filter((m) => m.encerrada.status === st).length;
+  const f = S.muralFiltro || "todas", vis = enc.filter((m) => f === "todas" || m.encerrada.status === f);
+  const taxa = enc.length ? Math.round((n("atingida") / enc.length) * 100) : 0;
+  const el = abrirCamada(`<header class="topo"><div class="topo-linha"><button class="bt-redondo" data-voltar aria-label="Voltar">${ic("chevron-left")}</button><div class="tit"><b>Mural de metas</b><small>${plural(enc.length, "meta encerrada", "metas encerradas")}</small></div><span class="bt-redondo vazio"></span></div>
+      <div class="cont-topo"><div><b>${n("atingida")}</b><small>atingidas</small></div><div><b>${n("nao")}</b><small>não atingidas</small></div><div><b>${n("desisti")}</b><small>desistências</small></div><div><b>${taxa}%</b><small>de sucesso</small></div></div></header>
+    <div class="corpo">
+      <div class="filtros">${[["todas", "Todas"], ["atingida", "Atingidas"], ["nao", "Não atingidas"], ["desisti", "Desisti"]].map(([k, t]) => `<button data-mf="${k}" class="${f === k ? "ativo" : ""}">${t}</button>`).join("")}</div>
+      ${vis.length ? vis.map((m) => { const E = ENC[m.encerrada.status]; return `<button class="mural-c" data-abrir-sub="${m.id}"><div class="mural-l1"><b>${esc(m.titulo)}</b><span class="chip ${E.cls}">${E.emoji} ${E.rot}</span></div>
+        <small>${esc(cat(m.cat).nome)} · ${dataBR(m.encerrada.data)} · ${Math.round(progresso(m).pct * 100)}% feito</small>
+        ${m.encerrada.porque ? `<p><b>${E.porque}</b> ${esc(m.encerrada.porque)}</p>` : ""}${m.encerrada.aprendi ? `<p class="aprendi"><b>Aprendi:</b> ${esc(m.encerrada.aprendi)}</p>` : ""}</button>`; }).join("")
+        : `<div class="vazio">${ic("trophy")}${enc.length ? "Nenhuma meta neste filtro." : "Quando você encerrar uma meta (atingida ou não), ela aparece aqui com o porquê e o que você aprendeu."}</div>`}
+    </div>`, { tela: true, aoFechar: desenhar, substituir, re: () => abrirMural(true) });
+  $("[data-voltar]", el).onclick = () => fechar();
+  $$("[data-mf]", el).forEach((b) => (b.onclick = () => { S.muralFiltro = b.dataset.mf; abrirMural(true); }));
+  $$("[data-abrir-sub]", el).forEach((b) => (b.onclick = () => telaMeta(b.dataset.abrirSub)));
+}
+
+/* ---------- metas em foco (tela Hoje) ---------- */
+function proxPassoTxt(m) {
+  const pe = proximaEtapa(m); if (pe) return pe.texto + (pe.prazo ? ` · até ${dataCurta(pe.prazo)}` : "");
+  if (m.tipo === "lista") { const at = m.itens.find((i) => !i.feito); if (at) return at.texto; }
+  const pl = planosDe("meta", m.id)[0]; if (pl) { const pv = proximaVez(pl); return `${pl.titulo}${pv ? " · " + (pv === hoje() ? "hoje" : dataCurta(pv)) : ""}`; }
+  return "";
+}
+function blocoFoco() {
+  const fs = S.d.metas.filter((m) => m.foco && ativa(m));
+  if (!fs.length) return "";
+  return `<div class="sec"><span>Metas em foco</span><span>${fs.length}/3</span></div><div class="focos">${fs.map((m) => {
+    const p = progresso(m), r = ritmoMeta(m), px = proxPassoTxt(m);
+    return `<button class="foco-c" data-abrir-meta="${m.id}" style="--cc:${cat(m.cat).cor}"><span class="foco-l1"><b>${esc(m.titulo)}</b><span class="chip ${r.cls}">${esc(r.st)}</span></span>
+      <span class="mini-trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i></span><small>${Math.round(p.pct * 100)}% · ${p.completa ? "concluída" : textoPrazo(m)}</small>
+      ${px ? `<span class="foco-prox">${ic("arrow-right")}<span>${esc(px)}</span></span>` : ""}</button>`; }).join("")}</div>`;
+}
+
+/* ---------- revisão semanal ---------- */
+const chaveRevisao = () => { let d = hoje(); for (let i = 0; i < 7; i++) { if (diaSemana(d) === S.d.config.revisao.dia) return d; d = somaDias(d, -1); } return hoje(); };
+const metasParaRevisar = () => S.d.metas.filter((m) => ativa(m) && !progresso(m).completa && m.inicio <= hoje());
+function revisaoPendente() {
+  const c = S.d.config.revisao, k = chaveRevisao();
+  return c.ativa && metasParaRevisar().length > 0 && c.feita !== k && k >= (S.d.config.criadoEm || "").slice(0, 10);
+}
+function cartaoRevisao() {
+  if (!revisaoPendente()) return "";
+  const n = metasParaRevisar().length;
+  return `<div class="cartao-aviso revisao">${ic("calendar-check")}<div><b>Revisão da semana</b><small>Um minuto por meta: como foi a semana? ${plural(n, "meta", "metas")} para revisar. Suas notas e comentários vão para o diário de cada meta.</small>
+    <div class="acoes"><button data-rev-fazer>Fazer agora</button><button class="sec-bt" data-rev-pular>Pular esta semana</button></div></div></div>`;
+}
+function fazerRevisao(i = 0, metas = null) {
+  metas = metas || metasParaRevisar();
+  if (i >= metas.length) { S.d.config.revisao.feita = chaveRevisao(); gravar(); fechar(); aviso("Revisão concluída! 👏"); return; }
+  const m = metas[i], p = progresso(m), sete = somaDias(hoje(), -7);
+  const na = (arr, k) => arr.filter((x) => x[k] && x[k] > sete).length;
+  const fatos = [];
+  const et = m.etapas.filter((e) => e.feitoEm && e.feitoEm > sete).length; if (et) fatos.push(plural(et, "etapa concluída", "etapas concluídas"));
+  const rg = na(m.regs, "data") + na(m.custoRegs || [], "data"); if (rg) fatos.push(plural(rg, "registro", "registros"));
+  const an = m.diario.filter((x) => x.data > sete && x.tipo !== "revisao").length; if (an) fatos.push(plural(an, "anotação", "anotações"));
+  const cr = S.d.afazeres.filter((a) => a.liga && a.liga.id === m.id).reduce((s, a) => s + Object.keys(a.feitos).filter((d) => d > sete).length, 0); if (cr) fatos.push(`rotina feita ${plural(cr, "vez", "vezes")}`);
+  const px = proxPassoTxt(m);
+  const el = abrirCamada(`<h2>Revisão da semana · ${i + 1} de ${metas.length}</h2>
+    <div class="rev-meta" style="--cc:${cat(m.cat).cor}"><b>${esc(m.titulo)}</b><span class="mini-trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i></span>
+      <small>${Math.round(p.pct * 100)}% · ${textoPrazo(m)}</small><small>Nesta semana: ${fatos.length ? fatos.join(", ") : "nenhum avanço registrado"}.</small>${px ? `<small>Próximo passo: ${esc(px)}</small>` : ""}</div>
+    <span class="rot">Como foi a semana nesta meta?</span>
+    <div class="notas">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-nota="${n}">${NOTAS[n]}</button>`).join("")}</div>
+    <label style="margin-top:12px">Comentário (opcional)<textarea name="t" rows="3" maxlength="1000" placeholder="O que avançou? O que atrapalhou?"></textarea></label>
+    <div class="botoes"><button class="btn preto" data-prox>${i + 1 < metas.length ? "Próxima meta" : "Concluir revisão"} ${ic("arrow-right")}</button><button class="btn leve" data-pular-meta>Pular esta meta</button></div>`, { substituir: i > 0, aoFechar: refrescar });
+  let nota = 0;
+  $$("[data-nota]", el).forEach((b) => (b.onclick = () => { nota = Number(b.dataset.nota); $$("[data-nota]", el).forEach((y) => y.classList.toggle("sel", y === b)); }));
+  $("[data-prox]", el).onclick = () => {
+    const t = $("textarea", el).value.trim();
+    if (nota || t) m.diario.push({ id: novoId(), data: hoje(), tipo: "revisao", nota: nota || null, texto: t, criado: Date.now() });
+    gravar(); fazerRevisao(i + 1, metas);
+  };
+  $("[data-pular-meta]", el).onclick = () => fazerRevisao(i + 1, metas);
+}
+
+/* ---------- novo: escolher o tipo de meta ---------- */
+function escolherModelo(substituir = false, extra = {}) {
+  const us = S.d.modelos;
+  const el = abrirCamada(`<h2>Que tipo de meta?</h2><div class="grade-modelos">${Object.entries(MODELOS).map(([k, M]) => `<button data-mod="${k}"><span class="bola">${ic(M.ic)}</span>${M.nome}<small>${M.desc}</small></button>`).join("")}</div>
+    ${us.length ? `<span class="rot" style="margin-top:16px">Seus modelos</span><div class="grade-modelos">${us.map((u) => `<button data-mod="${u.id}"><span class="bola">${ic(u.ic || "sparkles")}</span>${esc(u.nome)}<small>${plural(u.etapas.length, "etapa", "etapas")}</small></button>`).join("")}</div>` : ""}
+    <p class="dica" style="text-align:center;margin-top:12px">Não achou? Escolha <b>Personalizada</b> e monte as suas etapas.</p>`, { substituir });
+  $$("[data-mod]", el).forEach((b) => (b.onclick = () => editarMeta(null, true, { ...extra, modelo: b.dataset.mod })));
+}
+function telaModelos() {
+  const desenharLista = (el) => {
+    $("[data-lista]", el).innerHTML = S.d.modelos.length ? S.d.modelos.map((u) => `<div class="linha-opc">${bola({ cor: "#3A3FBF", icone: u.ic || "sparkles" })}<span class="meio">${esc(u.nome)}<small>${plural(u.etapas.length, "etapa", "etapas")} · base: ${(MODELOS[u.base] || MODELOS.personalizada).nome}</small></span><button class="btn perigo" data-del-mod="${u.id}" style="width:auto;padding:8px 12px">${ic("trash")} Excluir</button></div>`).join("")
+      : `<p class="dica" style="padding:14px;margin:0">Você ainda não salvou modelos. Abra uma meta, toque em <b>Mais</b> e depois em <b>Salvar como modelo</b>.</p>`;
+    $$("[data-del-mod]", el).forEach((b) => armar(b, () => { S.d.modelos = S.d.modelos.filter((u) => u.id !== b.dataset.delMod); gravar(); desenharLista(el); aviso("Modelo excluído"); }));
+  };
+  const el = abrirCamada(`<h2>Seus modelos de meta</h2><div class="caixa" data-lista></div><div class="botoes" style="margin-top:14px"><button class="btn preto" data-ok>Pronto</button></div>`, { aoFechar: desenhar });
+  desenharLista(el);
+  $("[data-ok]", el).onclick = () => fechar();
 }
 
 /* ---------- RELATÓRIOS ---------- */
@@ -803,23 +1466,24 @@ function necessidade(m, falta) {
   const [div, per] = dias > 62 ? [dias / 30.44, "mês"] : dias > 14 ? [dias / 7, "semana"] : [dias, "dia"];
   const q = falta / Math.max(div, 1);
   if (m.tipo === "valor") return `${fmtR(Math.ceil(q / 100) * 100)} por ${per}`;
-  const r = Math.ceil(q * 10) / 10, u = m.tipo === "lista" ? (m.unidade || "itens") : (m.unidade || "");
+  const r = Math.ceil(q * 10) / 10, u = m.tipo === "lista" ? (m.unidade || "itens") : m.tipo === "etapas" ? "etapas" : (m.unidade || "");
   return `${fmtN(r)} ${r === 1 ? u.replace(/s$/, "") : u} por ${per}`.trim();
 }
 function ritmoMeta(m) {
   const p = progresso(m), esp = fracaoPrazo(m), d = diasAtePrazo(m);
   let st, cls;
+  if (m.encerrada) return { p, esp, st: ENC[m.encerrada.status].rot, cls: ENC[m.encerrada.status].cls, prev: "", d };
   if (p.completa) { st = "Concluída"; cls = "ok"; }
   else if (d < 0) { st = "Prazo vencido"; cls = "ruim"; }
   else if (hoje() < m.inicio) { st = `Começa ${dataCurta(m.inicio)}`; cls = "neutro"; }
-  else if (m.tipo === "simples") { st = d <= 7 ? "Prazo chegando" : "Em aberto"; cls = d <= 7 ? "amar" : "neutro"; }
+  else if (m.tipo === "simples" || (m.tipo === "etapas" && !totalEtapas(m))) { st = d <= 7 ? "Prazo chegando" : "Em aberto"; cls = d <= 7 ? "amar" : "neutro"; }
   else if (p.pct >= esp + 0.08) { st = "Adiantada"; cls = "ok"; }
   else if (p.pct >= esp - 0.08) { st = "No ritmo"; cls = "bom"; }
   else { st = "Atrasada"; cls = "ruim"; }
   // previsão: pelo plano, se houver; senão, pelo ritmo de até agora
   let prev = "";
-  if (!p.completa && m.tipo !== "simples" && d >= 0) {
-    const planos = planosDe("meta", m.id);
+  if (!p.completa && m.tipo !== "simples" && !(m.tipo === "etapas" && !totalEtapas(m)) && d >= 0) {
+    const planos = m.tipo === "etapas" ? [] : planosDe("meta", m.id);
     const falta = m.tipo === "lista" ? Math.max(0, p.alvo - p.feito) : Math.max(0, p.alvo - p.feito);
     if (planos.length && (m.tipo !== "lista" || m.itens.some((i) => !i.feito && i.total > 0))) {
       const dt = previsaoPlanos(planos, faltaAlvo("meta", m));
@@ -839,8 +1503,9 @@ function ritmoMeta(m) {
 function conquistas(ini, fim) {
   const ev = [], noPer = (x) => x && x >= ini && x <= fim;
   for (const m of S.d.metas) {
-    const dc = dataConclusao(m);
+    const dc = m.encerrada ? (m.encerrada.status === "atingida" ? m.encerrada.data : null) : dataConclusao(m);
     if (noPer(dc)) ev.push({ d: dc, ic: "trophy", t: `Meta concluída: ${m.titulo}` });
+    m.etapas.forEach((e) => { if (e.feito && noPer(e.feitoEm)) ev.push({ d: e.feitoEm, ic: "circle-check", t: `Etapa: ${e.texto} (${m.titulo})` }); });
     if (m.tipo === "lista") m.itens.forEach((i) => { if (i.feito && noPer(i.feitoEm)) ev.push({ d: i.feitoEm, ic: "book-open", t: `Terminou “${i.texto}”` }); });
     if (m.tipo === "valor" || m.tipo === "numero") {
       const regs = m.regs.filter((r) => noPer(r.data)); if (!regs.length) continue;
@@ -871,11 +1536,12 @@ function telaRelatorios() {
     return { a, ds, n: ds.length, f: ds.filter((d) => a.feitos[d.iso]).length };
   }).filter((h) => h.n).sort((x, y) => y.n - x.n || y.f / y.n - x.f / x.n).slice(0, 4);
   // ----- metas -----
-  const metasAbertas = S.d.metas.filter((m) => !progresso(m).completa && m.prazo >= ini && (m.inicio <= fim || planosDe("meta", m.id).length));
+  const metasAbertas = S.d.metas.filter((m) => !m.encerrada && !progresso(m).completa && m.prazo >= ini && (m.inicio <= fim || planosDe("meta", m.id).length));
   const ritmos = metasAbertas.map((m) => ({ m, r: ritmoMeta(m) }));
   const ord = { ruim: 0, amar: 1, bom: 2, neutro: 3, ok: 4 };
   ritmos.sort((x, y) => ord[x.r.cls] - ord[y.r.cls] || x.m.prazo.localeCompare(y.m.prazo));
-  const concluidasPer = S.d.metas.filter((m) => { const dc = dataConclusao(m); return dc && dc >= ini && dc <= fim; });
+  const concluidasPer = S.d.metas.filter((m) => { const dc = m.encerrada ? (m.encerrada.status === "atingida" ? m.encerrada.data : null) : dataConclusao(m); return dc && dc >= ini && dc <= fim; });
+  const naoPer = S.d.metas.filter((m) => m.encerrada && m.encerrada.status !== "atingida" && m.encerrada.data >= ini && m.encerrada.data <= fim).length;
   const cont = { ok: 0, bom: 0, ruim: 0 }; ritmos.forEach(({ r }) => { if (r.cls === "ruim") cont.ruim++; else if (r.cls === "ok" || r.cls === "bom") cont.bom++; });
   // ----- compras -----
   const noPer = (x) => x && x >= ini && x <= fim;
@@ -909,7 +1575,7 @@ function telaRelatorios() {
   </section>`;
   // METAS
   corpo += `<section class="rel-bloco"><h3>${ic("target")} Metas</h3>
-    ${ritmos.length || concluidasPer.length ? `<div class="rel-chips"><span class="chip bom">${cont.bom} no ritmo</span><span class="chip ruim">${cont.ruim} ${cont.ruim === 1 ? "atrasada" : "atrasadas"}</span><span class="chip ok">${concluidasPer.length} ${concluidasPer.length === 1 ? "concluída" : "concluídas"} ${naPer}</span></div>` : ""}
+    ${ritmos.length || concluidasPer.length ? `<div class="rel-chips"><span class="chip bom">${cont.bom} no ritmo</span><span class="chip ruim">${cont.ruim} ${cont.ruim === 1 ? "atrasada" : "atrasadas"}</span><span class="chip ok">${concluidasPer.length} ${concluidasPer.length === 1 ? "concluída" : "concluídas"} ${naPer}</span>${naoPer ? `<span class="chip neutro">${naoPer} encerrada${naoPer > 1 ? "s" : ""} sem atingir</span>` : ""}</div>` : ""}
     ${ritmos.length ? ritmos.slice(0, 6).map(({ m, r }) => `<button class="ritmo" data-meta-rel="${m.id}" style="--cc:${cat(m.cat).cor}">
       <span class="ritmo-l1"><b>${esc(m.titulo)}</b><span class="chip ${r.cls}">${r.st}</span></span>
       <span class="ritmo-barra"><i style="width:${(r.p.pct * 100).toFixed(1)}%"></i>${r.esp > 0 && r.esp < 1 && m.tipo !== "simples" ? `<em style="left:${(r.esp * 100).toFixed(1)}%"></em>` : ""}</span>
@@ -961,6 +1627,13 @@ function telaAjustes() {
         <span class="hora-linha">Todo dia às <input type="time" data-resumo-hora value="${cfg.resumo}" aria-label="Horário do resumo"></span></span><button class="chave${cfg.resumoAtivo ? " on" : ""}" data-resumo aria-label="Ligar ou desligar o resumo"></button></div>
       ${st === "ativo" ? `<button class="linha-opc" data-testar>${bola({ cor: "#00897B", icone: "sparkles" })}<span class="meio">Testar notificação<small>Mostra um aviso agora para conferir.</small></span><span class="seta">${ic("chevron-right")}</span></button>` : ""}
     </div><p class="dica" style="font-size:13px;color:var(--cinza);margin:10px 4px 0">Para um alarme garantido, abra o afazer e toque em <b>Pôr na agenda do celular</b>.</p></div>
+    <div class="secao"><h2>Metas</h2><div class="caixa">
+      <div class="linha-opc">${bola({ cor: "#1F8A55", icone: "calendar-check" })}<span class="meio">Revisão semanal<small>Um minuto por meta para dar nota à semana e comentar. Vai para o diário de cada meta.</small>
+        <span class="hora-linha">Toda <select data-rev-dia aria-label="Dia da revisão" style="width:auto;padding:7px 10px">${DIAS.map((n, i) => `<option value="${i}" ${cfg.revisao.dia === i ? "selected" : ""}>${n}</option>`).join("")}</select></span></span><button class="chave${cfg.revisao.ativa ? " on" : ""}" data-rev-chave aria-label="Ligar ou desligar a revisão semanal"></button></div>
+      ${cfg.revisao.ativa && metasParaRevisar().length ? `<button class="linha-opc" data-rev-agora>${bola({ cor: "#00897B", icone: "message-square" })}<span class="meio">Fazer a revisão agora<small>${plural(metasParaRevisar().length, "meta em andamento", "metas em andamento")}</small></span><span class="seta">${ic("chevron-right")}</span></button>` : ""}
+      <button class="linha-opc" data-modelos>${bola({ cor: "#5E43A0", icone: "save" })}<span class="meio">Seus modelos de meta<small>${S.d.modelos.length ? plural(S.d.modelos.length, "modelo salvo", "modelos salvos") : "Nenhum ainda"}</small></span><span class="seta">${ic("chevron-right")}</span></button>
+      <button class="linha-opc" data-mural-aj>${bola({ cor: "#B8860B", icone: "trophy" })}<span class="meio">Mural de metas<small>Metas encerradas, com o porquê e o que aprendeu</small></span><span class="seta">${ic("chevron-right")}</span></button>
+    </div></div>
     <div class="secao"><h2>Organização</h2><div class="caixa">
       <button class="linha-opc" data-cats>${bola({ cor: "#8E24AA", icone: "layout-grid" })}<span class="meio">Categorias<small>${S.d.cats.length} categorias</small></span><span class="seta">${ic("chevron-right")}</span></button>
       <button class="linha-opc" data-tema-bt>${bola({ cor: temaAtual().destaque, icone: "palette" })}<span class="meio">Cor do app<small>${temaAtual().nome}</small></span><span class="seta">${ic("chevron-right")}</span></button>
@@ -986,6 +1659,11 @@ ligar.ajustes = () => {
   $("[data-resumo-hora]").onchange = (e) => { if (e.target.value) { S.d.config.resumo = e.target.value; gravar(); aviso(`Resumo às ${e.target.value}`); } };
   const t = $("[data-testar]"); if (t) t.onclick = testarNotificacao;
   $("[data-cats]").onclick = telaCategorias;
+  $("[data-rev-chave]").onclick = () => { S.d.config.revisao.ativa = !S.d.config.revisao.ativa; gravar(); desenhar(); };
+  $("[data-rev-dia]").onchange = (e) => { S.d.config.revisao.dia = Number(e.target.value); gravar(); aviso(`Revisão toda ${DIAS[S.d.config.revisao.dia]}`); desenhar(); };
+  const ra = $("[data-rev-agora]"); if (ra) ra.onclick = () => fazerRevisao();
+  $("[data-modelos]").onclick = telaModelos;
+  $("[data-mural-aj]").onclick = () => abrirMural();
   $("[data-tema-bt]").onclick = escolherTema;
   $("[data-backup]").onclick = () => escolherBackup();
   $$("[data-freq]").forEach((b) => (b.onclick = () => { const n = Number(b.dataset.freq); S.d.config.backupDias = n; S.d.config.backupAdiado = null; gravar(); desenhar(); aviso(n ? `Aviso depois de ${n} dias sem backup` : "Lembrete de backup desligado"); }));
@@ -1057,7 +1735,7 @@ function escolherNovo() {
     <button data-n="afazer"><span class="bola">${ic("calendar")}</span>Afazer<small>Algo para fazer num dia</small></button>
     <button data-n="meta"><span class="bola">${ic("target")}</span>Meta<small>Algo para conquistar até um prazo</small></button>
     <button data-n="compra"><span class="bola">${ic("shopping-cart")}</span>Compra<small>Algo para comprar</small></button></div>`);
-  $$("[data-n]", el).forEach((b) => (b.onclick = () => ({ afazer: editarAfazer, meta: editarMeta, compra: editarCompra }[b.dataset.n])(null, true)));
+  $$("[data-n]", el).forEach((b) => (b.onclick = () => (b.dataset.n === "meta" ? escolherModelo(true) : { afazer: editarAfazer, compra: editarCompra }[b.dataset.n](null, true))));
 }
 // grade de categorias, com opção de criar uma nova
 function gradeCat(sel) {
@@ -1088,19 +1766,21 @@ function linkAgenda(a) {
   if (a.ate && a.repete !== "nao") u = u.replace(/RRULE%3A([^&]*)/, (s) => s + encodeURIComponent(";UNTIL=" + a.ate.replace(/-/g, "") + "T235959Z"));
   return u;
 }
-function editarAfazer(a, substituir = false) {
+function editarAfazer(a, substituir = false, pre = null) {
   const novo = !a;
-  const e = { cat: a ? a.cat : S.d.cats[0]?.id, repete: a ? a.repete : "nao", aviso: a ? a.aviso : 0 };
+  const e = { cat: a ? a.cat : (pre && pre.cat) || S.d.cats[0]?.id, repete: a ? a.repete : (pre && pre.repete) || "nao", aviso: a ? a.aviso : 0 };
   const el = abrirCamada(`<h2>${novo ? "Novo afazer" : "Editar afazer"}</h2>
     <form data-f>
-      <label>O que precisa fazer?<input name="titulo" maxlength="120" required value="${esc(a?.titulo)}" placeholder="Ex.: Levar meu filho na escola"></label>
+      ${pre && pre.liga && alvoLiga(pre) ? `<div class="plano-info">${ic("target")}<div>Afazer de rotina da meta <b>${esc(alvoLiga(pre).titulo)}</b>. Cada vez feito conta como avanço.</div></div>` : ""}
+      <label>O que precisa fazer?<input name="titulo" maxlength="120" required value="${esc(a ? a.titulo : pre && pre.titulo)}" placeholder="Ex.: Levar meu filho na escola"></label>
       <div class="dois"><label>Dia<input type="date" name="data" required value="${a ? a.data : S.dia}"></label>
-        <label>Horário<input type="time" name="hora" value="${a?.hora || ""}"></label></div>
+        <label>Horário<input type="time" name="hora" value="${a ? a.hora || "" : (pre && pre.hora) || ""}"></label></div>
       <label>Repetir<select name="repete">${Object.entries(REPETE).map(([k, v]) => `<option value="${k}" ${k === e.repete ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <p class="dica" data-rep-dica></p>
-      <label data-ate-campo>Repetir até (opcional)<input type="date" name="ate" value="${a?.ate || ""}"></label>
-      ${a && a.liga && alvoLiga(a) ? `<div class="plano-info">${ic(a.liga.tipo === "compra" ? "shopping-cart" : "target")}<div>Faz parte do plano de <b>${esc(a.liga.tipo === "compra" ? alvoLiga(a).nome : alvoLiga(a).titulo)}</b>. Cada vez que marcar como feito, soma:
-        <input name="ligaQtd" inputmode="decimal" value="${a.liga.tipo === "compra" || alvoLiga(a).tipo === "valor" ? paraCampo(a.liga.qtd / 100) : paraCampo(a.liga.qtd)}" aria-label="Quanto soma cada vez"> ${a.liga.tipo === "compra" || alvoLiga(a).tipo === "valor" ? "reais" : esc(alvoLiga(a).tipo === "lista" ? alvoLiga(a).medida || "páginas" : alvoLiga(a).unidade || "")}</div></div>` : ""}
+      <label data-ate-campo>Repetir até (opcional)<input type="date" name="ate" value="${a ? a.ate || "" : (pre && pre.ate) || ""}"></label>
+      ${a && a.liga && alvoLiga(a) && !a.liga.qtd ? `<div class="plano-info">${ic("target")}<div>Rotina da meta <b>${esc(alvoLiga(a).titulo)}</b>.</div></div>` : ""}
+      ${a && a.liga && alvoLiga(a) && a.liga.qtd ? `<div class="plano-info">${ic(a.liga.tipo === "compra" ? "shopping-cart" : "target")}<div>Faz parte do plano de <b>${esc(a.liga.tipo === "compra" ? alvoLiga(a).nome : a.liga.tipo === "custo" ? "custo de " + alvoLiga(a).titulo : alvoLiga(a).titulo)}</b>. Cada vez que marcar como feito, soma:
+        <input name="ligaQtd" inputmode="decimal" value="${a.liga.tipo !== "meta" || alvoLiga(a).tipo === "valor" ? paraCampo(a.liga.qtd / 100) : paraCampo(a.liga.qtd)}" aria-label="Quanto soma cada vez"> ${a.liga.tipo !== "meta" || alvoLiga(a).tipo === "valor" ? "reais" : esc(alvoLiga(a).tipo === "lista" ? alvoLiga(a).medida || "páginas" : alvoLiga(a).unidade || "")}</div></div>` : ""}
       <label data-aviso-campo>Lembrete no celular<select name="aviso">${AVISOS.map(([v, r]) => `<option value="${v ?? ""}" ${String(v ?? "") === String(e.aviso ?? "") ? "selected" : ""}>${r}</option>`).join("")}</select></label>
       ${gradeCat(e.cat)}
       <div class="botoes"><button class="btn preto">${ic("check")} Salvar</button>
@@ -1120,12 +1800,12 @@ function editarAfazer(a, substituir = false) {
   f.onsubmit = (ev) => {
     ev.preventDefault();
     const dados = { titulo: f.titulo.value.trim(), data: f.data.value || S.dia, hora: f.hora.value || "", repete: f.repete.value, cat: e.cat, ate: f.repete.value !== "nao" && f.ate.value ? f.ate.value : null };
-    if (f.ligaQtd) { const din = a.liga.tipo === "compra" || alvoLiga(a).tipo === "valor"; const q = din ? lerCentavos(f.ligaQtd.value) : lerNumero(f.ligaQtd.value); if (Number.isFinite(q) && q > 0) a.liga.qtd = q; }
+    if (f.ligaQtd) { const din = a.liga.tipo !== "meta" || alvoLiga(a).tipo === "valor"; const q = din ? lerCentavos(f.ligaQtd.value) : lerNumero(f.ligaQtd.value); if (Number.isFinite(q) && q > 0) a.liga.qtd = q; }
     dados.aviso = dados.hora && f.aviso.value !== "" ? Number(f.aviso.value) : null;
     if (!dados.titulo) return;
-    if (novo) S.d.afazeres.push({ id: novoId(), feitos: {}, ...dados }); else Object.assign(a, dados);
+    if (novo) S.d.afazeres.push({ id: novoId(), feitos: {}, ...dados, ...(pre && pre.liga ? { liga: pre.liga } : {}) }); else Object.assign(a, dados);
     if (novo && dados.repete === "nao") S.dia = dados.data;
-    if (novo) S.aba = "hoje";
+    if (novo && !(pre && pre.liga)) S.aba = "hoje";
     gravar(); fechar();
     aviso(novo ? "Afazer adicionado" : "Afazer atualizado");
     if (dados.ate && dados.ate < dados.data) setTimeout(() => aviso("A data de “repetir até” é antes do início."), 2700);
@@ -1135,38 +1815,77 @@ function editarAfazer(a, substituir = false) {
   if (x) armar(x, () => { S.d.afazeres = S.d.afazeres.filter((i) => i.id !== a.id); gravar(); fechar(); aviso(a.liga ? "Plano excluído. O que já foi somado continua na meta." : "Afazer excluído"); });
 }
 
-/* ---------- meta ---------- */
-function editarMeta(m, substituir = false) {
-  const novo = !m;
+/* ---------- meta: criar e editar ---------- */
+function editarMeta(m, substituir = false, pre = {}) {
+  const novo = !m, copia = pre.copia || null;
+  const modKey = m ? m.modelo : copia ? copia.modelo : pre.modelo || "personalizada";
+  const M = modeloDe({ modelo: modKey });
+  const base = m || copia || {};
   const anoIni = m ? m.ano : S.ano || anoPadrao();
-  const e = { cat: m ? m.cat : S.d.cats[0]?.id, tipo: m ? m.tipo : "lista", prazoTipo: m ? m.prazoTipo : "ano" };
-  const alvoTxt = m ? (m.tipo === "valor" ? paraCampo(m.alvo / 100) : paraCampo(m.alvo)) : "";
-  const el = abrirCamada(`<h2>${novo ? "Nova meta" : "Editar meta"}</h2>
+  const catNome = S.d.cats.find((x) => x.nome === M.cat);
+  const e = {
+    cat: base.cat || (M.catId && S.d.cats.some((x) => x.id === M.catId) ? M.catId : catNome ? catNome.id : S.d.cats[0]?.id),
+    tipo: base.tipo || M.tipo || "etapas",
+    prazoTipo: m ? m.prazoTipo : M.prazoData ? "data" : "ano",
+    etapas: !novo ? [] : (copia ? fracoesEtapas(copia) : M.etapas || []).map(([texto, f]) => ({ texto, f, on: true })),
+  };
+  const alvoTxt = base.alvo && base.tipo !== "simples" && base.tipo !== "etapas" ? (base.tipo === "valor" ? paraCampo(base.alvo / 100) : paraCampo(base.alvo)) : "";
+  const paiAtual = m ? m.pai : pre.pai || (copia ? copia.pai : null);
+  const opcoesPai = S.d.metas.filter((x) => ativa(x) && (!m || (x.id !== m.id && !descendeDe(x, m)))).map((x) => `<option value="${x.id}" ${x.id === paiAtual ? "selected" : ""}>${esc(x.titulo)}</option>`).join("");
+  const focos = S.d.metas.filter((x) => x.foco && ativa(x)).length;
+  const rot = novo && M.rotina ? M.rotina : null;
+  const el = abrirCamada(`<h2>${novo ? (copia ? "Tentar de novo" : "Nova meta") : "Editar meta"}</h2>
+    ${novo ? `<button type="button" class="modelo-chip" data-trocar>${ic(M.ic)} ${esc(M.nome)} <small>trocar</small></button>` : ""}
     <form data-f>
-      <label>Meta<input name="titulo" maxlength="120" required value="${esc(m?.titulo)}" placeholder="Ex.: Ler 12 livros"></label>
-      <span class="rot">Como medir</span><div class="seletor" style="--n:4;margin-bottom:8px">${Object.entries(TIPOS).map(([k, v]) => `<button type="button" data-tipo="${k}" class="${k === e.tipo ? "sel" : ""}">${v}</button>`).join("")}</div>
+      <label>Meta<input name="titulo" maxlength="120" required value="${esc(base.titulo)}" placeholder="${esc(M.ph || "Ex.: Ler 12 livros")}"></label>
+      <span class="rot">Como medir</span><div class="seletor" style="--n:5;margin-bottom:8px">${Object.entries(TIPOS).map(([k, v]) => `<button type="button" data-tipo="${k}" class="${k === e.tipo ? "sel" : ""}">${v}</button>`).join("")}</div>
       <p class="dica" data-dica-tipo></p>
       <div class="dois" data-alvo-linha><label><span data-rot-alvo>Quantidade</span><input name="alvo" inputmode="decimal" value="${alvoTxt}"></label>
-        <label data-un>Unidade<input name="unidade" maxlength="20" value="${esc(m?.unidade)}"></label></div>
-      <label data-medida>Cada item tem (opcional)<input name="medida" maxlength="20" value="${esc(m?.medida)}" placeholder="páginas"></label>
+        <label data-un>Unidade<input name="unidade" maxlength="20" value="${esc(base.unidade || M.unidade || "")}"></label></div>
+      <label data-medida>Cada item tem (opcional)<input name="medida" maxlength="20" value="${esc(base.medida || M.medida || "")}" placeholder="páginas"></label>
       <p class="dica" data-medida-dica>Ex.: livros têm páginas. Assim o app conta as páginas lidas de cada livro e mostra quando ele termina.</p>
-      <span class="rot">Prazo</span>
+      <span class="rot">${esc(M.rotPrazo || "Prazo")}</span>
       <div class="seletor" style="--n:2;margin-bottom:10px"><button type="button" data-pt="ano" class="${e.prazoTipo === "ano" ? "sel" : ""}">Ano todo</button><button type="button" data-pt="data" class="${e.prazoTipo === "data" ? "sel" : ""}">Até uma data</button></div>
       <div class="dois" data-p-ano><label>Ano<input type="number" name="ano" min="2000" max="2100" value="${anoIni}"></label><p class="dica" style="align-self:end;margin:0 0 14px" data-p-ano-dica></p></div>
-      <label data-p-data>Data limite<input type="date" name="prazo" value="${m && m.prazoTipo === "data" ? m.prazo : ""}" min="${hoje()}"></label>
+      <label data-p-data>Data limite<input type="date" name="prazo" value="${m && m.prazoTipo === "data" ? m.prazo : ""}" ${novo ? `min="${hoje()}"` : ""}></label>
+      <div data-roteiro></div>
+      ${rot ? `<label class="marcar-linha"><input type="checkbox" name="criarRotina" checked> Criar um afazer de rotina para a meta</label>
+        <div class="dois" data-rot-campos><label>Afazer<input name="rotTitulo" maxlength="120" value="${esc(rot.titulo || "")}" placeholder="Ex.: Treinar"></label>
+          <label>Repetir<select name="rotRepete">${["diario", "util", "semanal", "mensal"].map((k) => `<option value="${k}" ${k === rot.repete ? "selected" : ""}>${REPETE[k]}</option>`).join("")}</select></label></div>` : ""}
+      <label data-custo>Quanto vai custar? (opcional)<input name="custo" inputmode="decimal" value="${base.custo ? paraCampo(base.custo / 100) : ""}" placeholder="R$ 0,00"></label>
+      <label>Por que essa meta importa? (opcional)<textarea name="motivo" rows="2" maxlength="300" placeholder="O conselheiro te lembra disso quando a meta esfriar">${esc(base.motivo)}</textarea></label>
+      <label>Recompensa ao concluir (opcional)<input name="recompensa" maxlength="120" value="${esc(base.recompensa)}" placeholder="Ex.: jantar fora com a família"></label>
+      ${opcoesPai ? `<label>Faz parte de outra meta? (opcional)<select name="pai"><option value="">Não</option>${opcoesPai}</select></label>` : ""}
+      ${novo ? `<label class="marcar-linha"><input type="checkbox" name="foco" ${focos < 3 ? "checked" : "disabled"}> Colocar em foco na tela Hoje${focos >= 3 ? " (já há 3)" : ""}</label>` : ""}
       ${gradeCat(e.cat)}
-      <div class="botoes"><button class="btn preto">${ic("check")} Salvar</button>
+      <div class="botoes"><button class="btn preto">${ic("check")} ${novo ? "Criar meta" : "Salvar"}</button>
         ${!novo ? `<button type="button" class="btn perigo" data-excluir>${ic("trash")} Excluir</button>` : ""}</div>
     </form>`, { aoFechar: novo ? desenhar : null, substituir });
   const f = $("[data-f]", el);
+  const tr = $("[data-trocar]", el); if (tr) tr.onclick = () => escolherModelo(true, { pai: pre.pai });
+  const prazoAtual = () => (e.prazoTipo === "data" ? f.prazo.value : `${f.ano.value || anoIni}-12-31`);
+  const inicioEtapas = () => { const pz = prazoAtual(), iniAno = `${(pz || "").slice(0, 4)}-01-01`; return e.prazoTipo === "ano" && iniAno > hoje() ? iniAno : hoje(); };
+  const roteiro = () => {
+    const box = $("[data-roteiro]", el); if (!novo) { box.hidden = true; return; }
+    const pz = prazoAtual(), ini = inicioEtapas(), tot = pz && pz > ini ? diffDias(ini, pz) : 0;
+    box.innerHTML = `<span class="rot">Etapas${e.etapas.length && !copia ? " sugeridas" : ""}${pz ? ` · até ${dataBR(pz)}` : ""}</span>
+      <div class="roteiro">${e.etapas.map((x, i) => `<label class="rt-l"><input type="checkbox" data-rt="${i}" ${x.on ? "checked" : ""}><span>${esc(x.texto)}</span><small>${tot && x.f != null ? dataCurta(somaDias(ini, Math.round(x.f * tot))) : "sem data"}</small></label>`).join("") || `<p class="dica" style="margin:0 0 6px">Adicione os passos da sua meta. Dá para mudar tudo depois.</p>`}
+        <div class="add-linha" style="padding:8px 0 0"><input data-rt-novo maxlength="120" placeholder="Adicionar etapa…" aria-label="Nova etapa"><button type="button" class="btn preto" data-rt-add aria-label="Adicionar etapa">${ic("plus")}</button></div>
+        ${!pz ? `<p class="dica" style="margin:8px 0 0">Escolha o prazo para o app distribuir as datas das etapas.</p>` : ""}</div>`;
+    $$("[data-rt]", box).forEach((cb) => (cb.onchange = () => { e.etapas[Number(cb.dataset.rt)].on = cb.checked; }));
+    const inp = $("[data-rt-novo]", box), add = () => { const t = inp.value.trim(); if (!t) return; e.etapas.push({ texto: t, f: null, on: true }); roteiro(); const n = $("[data-rt-novo]", el); n && n.focus(); };
+    $("[data-rt-add]", box).onclick = add;
+    inp.onkeydown = (ev) => { if (ev.key === "Enter") { ev.preventDefault(); add(); } };
+  };
   const tipo = () => {
     const t = e.tipo;
     $$("[data-tipo]", el).forEach((b) => b.classList.toggle("sel", b.dataset.tipo === t));
-    $("[data-dica-tipo]", el).textContent = { lista: "Para metas com itens, como livros para ler. Você adiciona cada item depois.", valor: "Para juntar dinheiro. Você registra cada valor guardado.", numero: "Para somar números, como km corridos ou horas de estudo.", simples: "Para metas que são feitas ou não, como tirar a CNH." }[t];
-    $("[data-alvo-linha]", el).hidden = t === "simples";
+    $("[data-dica-tipo]", el).textContent = { etapas: "Para metas feitas de passos, como passar numa prova, subir de cargo ou tirar a CNH. O progresso é a quantidade de etapas concluídas.", lista: "Para metas com itens, como livros para ler. Você adiciona cada item depois.", valor: "Para juntar dinheiro. Você registra cada valor guardado.", numero: "Para somar números, como km corridos, kg perdidos ou vezes que treinou.", simples: "Para metas que são feitas ou não. Você marca quando concluir." }[t];
+    $("[data-alvo-linha]", el).hidden = t === "simples" || t === "etapas";
     $("[data-un]", el).hidden = t === "valor";
     $("[data-medida]", el).hidden = $("[data-medida-dica]", el).hidden = t !== "lista";
-    $("[data-rot-alvo]", el).textContent = t === "valor" ? "Valor (R$)" : t === "lista" ? "Quantidade" : "Alvo";
+    $("[data-custo]", el).hidden = t === "valor";
+    $("[data-rot-alvo]", el).textContent = t === "valor" ? (M.rotAlvo && M.tipo === "valor" ? M.rotAlvo : "Valor (R$)") : M.rotAlvo && M.tipo === t ? M.rotAlvo : t === "lista" ? "Quantidade" : "Alvo";
     f.unidade.placeholder = t === "lista" ? "livros" : "km";
     f.alvo.placeholder = t === "valor" ? "10.000,00" : "12";
   };
@@ -1176,31 +1895,55 @@ function editarMeta(m, substituir = false) {
     $$("[data-pt]", el).forEach((b) => b.classList.toggle("sel", b.dataset.pt === e.prazoTipo));
     $("[data-p-ano]", el).hidden = e.prazoTipo !== "ano"; $("[data-p-data]", el).hidden = e.prazoTipo !== "data";
     $("[data-p-ano-dica]", el).textContent = `Vale até 31/12/${f.ano.value || anoIni}`;
+    roteiro();
   };
   $$("[data-pt]", el).forEach((b) => (b.onclick = () => { e.prazoTipo = b.dataset.pt; prazoUI(); if (e.prazoTipo === "data" && !f.prazo.value) f.prazo.focus(); }));
-  f.ano.oninput = prazoUI; prazoUI();
+  f.ano.oninput = prazoUI; f.prazo.onchange = roteiro; prazoUI();
+  const cr = f.criarRotina; if (cr) cr.onchange = () => { $("[data-rot-campos]", el).hidden = !cr.checked; };
   ligarGradeCat(el, e);
   f.onsubmit = (ev) => {
     ev.preventDefault();
     const t = e.tipo, titulo = f.titulo.value.trim(); if (!titulo) return;
     let alvo = 1;
-    if (t !== "simples") { alvo = t === "valor" ? lerCentavos(f.alvo.value) : lerNumero(f.alvo.value); if (!Number.isFinite(alvo) || alvo <= 0) return aviso("Informe o alvo da meta. Ex.: 12"); }
+    if (t !== "simples" && t !== "etapas") { alvo = t === "valor" ? lerCentavos(f.alvo.value) : lerNumero(f.alvo.value); if (!Number.isFinite(alvo) || alvo <= 0) return aviso(t === "valor" ? "Informe o valor da meta. Ex.: 2.000,00" : "Informe o alvo da meta. Ex.: 12"); }
     let prazo, ano;
     if (e.prazoTipo === "data") { prazo = f.prazo.value; if (!prazo) return aviso("Escolha a data limite da meta."); ano = Number(prazo.slice(0, 4)); }
     else { ano = Number(f.ano.value) || new Date().getFullYear(); prazo = `${ano}-12-31`; }
-    const dados = { titulo, tipo: t, alvo, unidade: t === "valor" || t === "simples" ? "" : f.unidade.value.trim(), medida: t === "lista" ? f.medida.value.trim() : "", ano, prazo, prazoTipo: e.prazoTipo, cat: e.cat };
-    // início da contagem do ritmo: 1º de janeiro (ano todo) ou o dia de hoje
+    const c = t === "valor" ? 0 : lerCentavos(f.custo.value);
+    const paiSel = f.pai ? f.pai.value || null : paiAtual || null;
+    const dados = { titulo, tipo: t, alvo, unidade: t === "valor" || t === "simples" || t === "etapas" ? "" : f.unidade.value.trim(), medida: t === "lista" ? f.medida.value.trim() : "", ano, prazo, prazoTipo: e.prazoTipo, cat: e.cat,
+      motivo: f.motivo.value.trim(), recompensa: f.recompensa.value.trim(), custo: Number.isFinite(c) && c > 0 ? c : 0, pai: paiSel };
     const iniAno = `${ano}-01-01`, inicioNovo = e.prazoTipo === "ano" ? (hoje() > iniAno && hoje() < prazo ? hoje() : iniAno) : (hoje() < prazo ? hoje() : somaDias(prazo, -30));
-    let alvoMeta = m;
-    if (novo) { alvoMeta = { id: novoId(), itens: [], regs: [], feita: false, inicio: inicioNovo, ...dados }; S.d.metas.push(alvoMeta); }
-    else { if (m.prazo !== prazo && (m.inicio >= prazo || m.prazoTipo !== e.prazoTipo)) dados.inicio = inicioNovo; Object.assign(m, dados); planosDe("meta", m.id).forEach((p) => { if (p.ate) p.ate = prazo; }); }
+    if (novo) {
+      const ini = inicioEtapas(), tot = prazo > ini ? diffDias(ini, prazo) : 0;
+      const meta = { id: novoId(), itens: [], regs: [], feita: false, inicio: inicioNovo, criadaEm: hoje(), modelo: modKey, diario: [], eventos: [], custoRegs: [], foco: !!(f.foco && f.foco.checked && focos < 3), ...dados,
+        etapas: e.etapas.filter((x) => x.on).map((x) => ({ id: novoId(), texto: x.texto, prazo: tot && x.f != null ? somaDias(ini, Math.round(x.f * tot)) : null, feito: false })) };
+      S.d.metas.push(meta);
+      if (rot && f.criarRotina.checked) {
+        const rep = f.rotRepete.value; let data = ini;
+        if (rep === "semanal") { for (let i = 0; i < 7; i++) { const d = somaDias(ini, i); if (diaSemana(d) === (rot.diaSem ?? 5)) { data = d; break; } } }
+        if (rep === "util") { for (let i = 0; i < 7; i++) { const d = somaDias(ini, i), w = diaSemana(d); if (w >= 1 && w <= 5) { data = d; break; } } }
+        const qtd = t === "lista" ? rot.qtd || 0 : t === "numero" ? rot.qtd || 1 : 0;
+        S.d.afazeres.push({ id: novoId(), titulo: f.rotTitulo.value.trim() || titulo, data, hora: rot.hora || "", repete: rep, aviso: rot.hora ? 0 : null, cat: e.cat, feitos: {}, liga: { tipo: "meta", id: meta.id, qtd }, ate: prazo });
+      }
+      S.ano = ano; S.filtro = "todas"; S.aba = "metas";
+      gravar(); telaMeta(meta.id, true); aviso(copia ? "Nova tentativa criada. Boa sorte!" : "Meta criada");
+      return;
+    }
+    if (m.prazo !== prazo) m.eventos.push({ d: hoje(), t: "prazo", de: m.prazo, para: prazo });
+    if (m.prazo !== prazo && (m.inicio >= prazo || m.prazoTipo !== e.prazoTipo)) dados.inicio = inicioNovo;
+    Object.assign(m, dados);
+    S.d.afazeres.filter((a) => a.liga && a.liga.id === m.id && a.ate).forEach((a) => (a.ate = prazo));
     S.ano = dados.ano; S.filtro = "todas"; S.aba = "metas";
-    gravar();
-    if (novo) { telaMeta(alvoMeta.id, true); aviso("Meta criada"); }
-    else { fechar(1, () => telaMeta(m.id, true)); aviso("Meta atualizada"); }
+    gravar(); fechar(1, () => telaMeta(m.id, true)); aviso("Meta atualizada");
   };
   const x = $("[data-excluir]", el);
-  if (x) armar(x, () => { S.d.metas = S.d.metas.filter((i) => i.id !== m.id); S.d.afazeres = S.d.afazeres.filter((p) => !(p.liga && p.liga.id === m.id)); gravar(); fechar(2); aviso("Meta excluída"); });
+  if (x) armar(x, () => {
+    S.d.metas = S.d.metas.filter((i) => i.id !== m.id);
+    S.d.metas.forEach((i) => { if (i.pai === m.id) i.pai = m.pai || null; });
+    S.d.afazeres = S.d.afazeres.filter((a) => !(a.liga && a.liga.id === m.id));
+    gravar(); fechar(2); aviso("Meta excluída");
+  });
 }
 
 /* ---------- compra ---------- */
@@ -1405,6 +2148,12 @@ function proximosAvisos() {
     if (!(at > agora - 60000 && at < fim)) continue;
     const quando = (d) => (d === 0 ? "Hoje é o prazo" : d === 1 ? "O prazo é amanhã" : `Faltam ${d} dias`);
     for (const m of S.d.metas) {
+      if (m.encerrada) continue;
+      // etapas: 3 dias antes, na véspera e no dia
+      for (const e of m.etapas) {
+        if (e.feito || !e.prazo) continue; const de = diffDias(iso, e.prazo); if (![3, 1, 0].includes(de)) continue;
+        lista.push({ id: `e-${e.id}-${iso}`, at, titulo: de === 0 ? `Etapa vence hoje: ${e.texto}` : de === 1 ? `Etapa vence amanhã: ${e.texto}` : `Etapa em 3 dias: ${e.texto}`, corpo: `Meta: ${m.titulo}` });
+      }
       const d = diffDias(iso, m.prazo); if (![7, 1, 0].includes(d) || progresso(m).completa) continue;
       lista.push({ id: `p-${m.id}-${iso}`, at, titulo: `${quando(d)}: ${m.titulo}`, corpo: `${progresso(m).rot}. Abra o app para ver o que falta.` });
     }
@@ -1412,6 +2161,12 @@ function proximosAvisos() {
       if (!x.prazo || x.comprado) continue; const d = diffDias(iso, x.prazo); if (![7, 1, 0].includes(d)) continue;
       lista.push({ id: `c-${x.id}-${iso}`, at, titulo: `${quando(d)} para comprar: ${x.nome}`, corpo: totalCompra(x) ? `${fmtR(guardadoCompra(x))} de ${fmtR(totalCompra(x))} guardados.` : "Está na sua lista de compras." });
     }
+  }
+  // revisão semanal: no dia escolhido, às 18h, se ainda não foi feita
+  const rv = S.d.config.revisao;
+  if (rv.ativa && metasParaRevisar().length) for (let i = 0; i < 2; i++) {
+    const iso = somaDias(h, i), at = new Date(`${iso}T18:00:00`).getTime();
+    if (diaSemana(iso) === rv.dia && rv.feita !== iso && at > agora - 60000 && at < fim) lista.push({ id: `rv-${iso}`, at, titulo: "Revisão da semana", corpo: "Um minuto por meta: como foi a semana? Abra o Gestor de Metas." });
   }
   // backup atrasado: avisa às 9h, 13h e 19h até ser feito (ou "lembrar amanhã" / "não perguntar mais")
   if (S.d.config.backupDias && temDados()) {
