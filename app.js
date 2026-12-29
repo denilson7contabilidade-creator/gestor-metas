@@ -2,7 +2,7 @@
 /* Gestor de Metas — app instalável, dados guardados só no aparelho.
    Família: Gestor de Finanças (mesmo endereço, pastas vizinhas). */
 
-const VERSAO_APP = "3.1";
+const VERSAO_APP = "3.2";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -159,24 +159,38 @@ const rotuloRepete = (a) => a.repete === "semanal" ? `Toda ${DIAS[diaSemana(a.da
 const porHora = (x, y) => (x.hora || "99").localeCompare(y.hora || "99") || x.titulo.localeCompare(y.titulo);
 const afazeresDoDia = (iso) => S.d.afazeres.filter((a) => valeNoDia(a, iso)).sort(porHora);
 const atrasados = () => { const h = hoje(); return S.d.afazeres.filter((a) => a.repete === "nao" && a.data < h && !a.feitos[a.data]).sort((x, y) => x.data.localeCompare(y.data)); };
+// fração de uma submeta no progresso da meta maior (desistidas/não atingidas saem da conta)
+const fracaoSub = (s) => (s.encerrada ? (s.encerrada.status === "atingida" ? 1 : null) : Math.min(1, progresso(s).pct));
 function progresso(m) {
-  let feito = 0, alvo = Math.max(Number(m.alvo) || 0, 0.0001), rot = "";
+  let feito = 0, alvo = Math.max(Number(m.alvo) || 0, 0.0001), rot = "", extraTxt = "";
+  const subs = S.d.metas.filter((x) => x.pai === m.id).map(fracaoSub).filter((f) => f != null);
+  const somaSub = subs.reduce((s, f) => s + f, 0), subsOk = subs.filter((f) => f >= 1).length;
+  const txtSubs = subs.length ? ` · ${subsOk} de ${subs.length} ${subs.length === 1 ? "submeta" : "submetas"}` : "";
   if (m.tipo === "lista") {
     const n = m.itens.filter((i) => i.feito).length;
     const parcial = m.itens.filter((i) => !i.feito && i.total > 0).reduce((s, i) => s + Math.min(lidasItem(i) / i.total, 0.99), 0);
     feito = n >= m.alvo ? n : Math.min(n + parcial, n + 0.99, m.alvo - 0.01); rot = `${n} de ${fmtN(m.alvo)} ${m.unidade || "itens"}`;
+    if (n > m.alvo) extraTxt = `+${fmtN(n - m.alvo)} ${m.unidade || "itens"}`;
   }
-  else if (m.tipo === "valor") { feito = m.regs.reduce((s, r) => s + (r.valor || 0), 0); rot = `${fmtR(feito)} de ${fmtR(m.alvo)}`; }
-  else if (m.tipo === "numero") { feito = m.regs.reduce((s, r) => s + (r.valor || 0), 0); rot = `${fmtN(feito)} de ${fmtN(m.alvo)} ${m.unidade || ""}`.trim(); }
+  else if (m.tipo === "valor") { feito = m.regs.reduce((s, r) => s + (r.valor || 0), 0); rot = `${fmtR(feito)} de ${fmtR(m.alvo)}`; if (feito > m.alvo) extraTxt = `+${fmtR(feito - m.alvo)}`; }
+  else if (m.tipo === "numero") { feito = m.regs.reduce((s, r) => s + (r.valor || 0), 0); rot = `${fmtN(feito)} de ${fmtN(m.alvo)} ${m.unidade || ""}`.trim(); if (feito > m.alvo) extraTxt = `+${fmtN(feito - m.alvo)} ${m.unidade || ""}`.trim(); }
   else if (m.tipo === "etapas") {
-    const subs = S.d.metas.filter((x) => x.pai === m.id), tot = (m.etapas || []).length + subs.length;
-    feito = (m.etapas || []).filter((e) => e.feito).length + subs.filter((s) => (s.encerrada ? s.encerrada.status === "atingida" : progresso(s).completa)).length;
-    alvo = Math.max(tot, 1); rot = tot ? `${feito} de ${tot} ${subs.length && !(m.etapas || []).length ? (tot === 1 ? "submeta" : "submetas") : (tot === 1 ? "etapa" : "etapas")}` : "Nenhuma etapa ainda";
+    // cada etapa vale 1 parte; cada submeta vale 1 parte proporcional ao quanto já andou
+    const ne = (m.etapas || []).length, fe = (m.etapas || []).filter((e) => e.feito).length, tot = ne + subs.length;
+    feito = fe + somaSub; alvo = Math.max(tot, 1);
+    rot = !tot ? "Nenhuma etapa ainda" : ne ? `${fe} de ${ne} ${ne === 1 ? "etapa" : "etapas"}${txtSubs}` : `${subsOk} de ${subs.length} ${subs.length === 1 ? "submeta" : "submetas"}`;
+    const pct = Math.max(0, Math.min(1, feito / alvo));
+    return { feito, alvo, pct, pctTotal: pct, rot, completa: pct >= 1 - 1e-9, extraTxt: "" };
   }
   else { alvo = 1; feito = m.feita ? 1 : 0; rot = m.feita ? "Concluída" : "Em aberto"; }
-  const pct = Math.max(0, Math.min(1, feito / alvo));
-  return { feito, alvo, pct, rot, completa: pct >= 1 };
+  const proprio = Math.max(0, feito / alvo), propCap = Math.min(1, proprio);
+  // com submetas: a parte própria vale 1 e cada submeta vale 1
+  const pct = subs.length ? (propCap + somaSub) / (1 + subs.length) : propCap;
+  const pctTotal = subs.length ? (proprio + somaSub) / (1 + subs.length) : proprio;
+  return { feito, alvo, pct, pctTotal, rot: rot + txtSubs, completa: pct >= 1 - 1e-9, extraTxt };
 }
+const pctTxt = (p) => `${Math.round((p.pctTotal ?? p.pct) * 100)}%`;
+const superouTxt = (m, p = progresso(m)) => (p.extraTxt ? `Superou a meta: ${p.extraTxt} além do previsto` : "");
 const TIPOS = { etapas: "Etapas", lista: "Lista", valor: "Dinheiro", numero: "Número", simples: "Sim/Não" };
 
 /* ---------- prazos ---------- */
@@ -424,9 +438,10 @@ function telaMeta(id, substituir = false, opts = {}) {
         <div class="tit"><b><span class="tit-emoji">${emojiMeta(m)}</span> ${esc(m.titulo)}</b><small>${esc(c.nome)} · ${esc(M.nome)} · prazo ${dataBR(m.prazo)}</small></div>
         <button class="bt-redondo" data-editar aria-label="Editar meta">${ic("pencil")}</button></div>
       ${pai ? `<button class="det-pai" data-abrir-sub="${pai.id}">${ic("git-branch")} Parte de: ${esc(pai.titulo)}</button>` : ""}
-      <div class="det-grande">${Math.round(p.pct * 100)}%</div>
+      <div class="det-grande">${pctTxt(p)}${p.extraTxt ? ` <span class="superou-selo">🚀</span>` : ""}</div>
       <div class="det-sub">${esc(p.rot)}${!p.completa && falta ? " · " + falta : p.completa ? " · Meta alcançada!" : ""}</div>
       <div class="trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i>${marca ? `<em style="left:${(fracaoPrazo(m) * 100).toFixed(1)}%"></em>` : ""}</div>
+      ${p.extraTxt ? `<div class="superou">🚀 <span><b>Superou a meta:</b> ${esc(p.rot.split(" · ")[0])} (${esc(p.extraTxt)})</span></div>` : ""}
       ${!p.completa && !m.encerrada ? `<div class="det-prazo">${ic("calendar-clock")} ${textoPrazo(m, true)}${marca ? " · ▮ = onde deveria estar hoje" : ""}</div>` : ""}
     </header><div class="corpo">${html}</div>`, { tela: true, aoFechar: desenhar, substituir, re: () => telaMeta(id, true, opts) });
   const de_novo = () => telaMeta(id, true, opts);
@@ -908,6 +923,7 @@ function cenarios(falta, prazo) {
 function analise(m) {
   const r = ritmoMeta(m), p = r.p, d = r.d, its = [], M = modeloDe(m);
   const add = (pr, icone, cor, t, s, acao) => its.push({ pr, ic: icone, cor, t, s, acao });
+  if (p.extraTxt) add(0, "trophy", "ok", `🚀 Você superou a meta: ${p.extraTxt}!`, `${p.rot.split(" · ")[0]}. Isso fica registrado no relatório e no mural.`);
   const semMedida = m.tipo === "simples" || (m.tipo === "etapas" && !totalEtapas(m));
   if (p.completa) add(0, "trophy", "ok", "Meta alcançada! 🎉", m.recompensa ? `Hora da recompensa: ${m.recompensa}. Encerre a meta para registrar como você conseguiu.` : "Encerre a meta para registrar como você conseguiu e o que aprendeu.", "encerrar");
   else if (d < 0) add(0, "alert-triangle", "ruim", `O prazo venceu há ${plural(-d, "dia", "dias")}.`, "Adie com um novo prazo ou encerre e registre o porquê.", "encerrar");
@@ -997,11 +1013,19 @@ function blocoDiario(m, todos) {
     ${mostra.map((x) => { const T = TIPOS_DIARIO[x.tipo] || ["Anotação", "message-square"]; return `<div class="d-ent t-${x.tipo}"><div class="d-cab"><span class="d-tag">${ic(T[1])}${T[0]}${x.nota ? " " + NOTAS[x.nota] : ""}</span><small>${dataBR(x.data)}</small>${x.tipo === "adiamento" ? "" : `<button class="rm" data-menu-diario="${x.id}" aria-label="Opções da anotação">${ic("ellipsis-vertical")}</button>`}</div>${x.texto ? `<p>${esc(x.texto)}</p>` : ""}</div>`; }).join("")}
     ${!todos && ents.length > 4 ? `<button class="ver-mais" data-diario-todos>Ver as ${ents.length} anotações</button>` : ""}</section>`;
 }
+// quanto cada submeta vale no progresso da meta maior
+function partesMeta(m) { const subs = submetas(m).filter((s) => fracaoSub(s) != null).length; return subs + (m.tipo === "etapas" ? m.etapas.length : 1); }
+function parteSub(m, s) { if (fracaoSub(s) == null) return "fora da conta"; const f = fracaoSub(s), t = partesMeta(m), v = Math.round(100 / t); return f >= 1 ? `✓ vale ${v}%` : `conta ${Math.round((f / t) * 100)}% de ${v}%`; }
+function textoPartes(m) {
+  const n = submetas(m).filter((s) => fracaoSub(s) != null).length, t = partesMeta(m);
+  return m.tipo === "etapas" ? `Cada submeta vale ${Math.round(100 / t)}% desta meta (igual a uma etapa) e conta aos poucos, conforme ela avança.` : `Esta meta tem ${t} partes iguais: o seu próprio progresso (${m.tipo === "simples" ? "marcar como feita" : progresso(m).rot.split(" · ")[0]}) e ${plural(n, "submeta", "submetas")}. Cada parte vale ${Math.round(100 / t)}%.`;
+}
 function blocoSubmetas(m) {
   const subs = submetas(m);
   return `<section class="bloco"><div class="bloco-cab"><b>${ic("git-branch")} Submetas</b><button class="mini-bt" data-nova-sub>${ic("plus")} Criar</button></div>
-    ${subs.length ? subs.map((s) => { const p = progresso(s); return `<button class="sub-l" data-abrir-sub="${s.id}"><span class="sub-emo" style="background:${fundoEmoji(s)}">${emojiMeta(s)}</span><span class="meio"><b>${esc(s.titulo)}</b><span class="mini-trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i></span><small>${s.encerrada ? rotuloEnc(s) : p.completa ? "concluída" : `${Math.round(p.pct * 100)}% · ${textoPrazo(s)}`}</small></span>${ic("chevron-right")}</button>`; }).join("")
-      : `<p class="dica" style="margin:0">Metas grandes ficam mais fáceis quando divididas. Ex.: “Ter meu escritório” → “Passar no CRC” + “Montar a sala”. Cada submeta concluída conta como uma etapa desta meta.</p>`}</section>`;
+    ${subs.length ? subs.map((s) => { const p = progresso(s); return `<button class="sub-l" data-abrir-sub="${s.id}"><span class="sub-emo" style="background:${fundoEmoji(s)}">${emojiMeta(s)}</span><span class="meio"><b>${esc(s.titulo)}</b><span class="mini-trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i></span><small>${s.encerrada ? rotuloEnc(s) : p.completa ? `concluída${p.extraTxt ? " · 🚀 " + esc(p.extraTxt) : ""}` : `${pctTxt(p)} · ${textoPrazo(s)}`}</small></span><span class="sub-vale">${parteSub(m, s)}</span>${ic("chevron-right")}</button>`; }).join("")
+      + `<p class="dica" style="margin:8px 0 0">${esc(textoPartes(m))}</p>`
+      : `<p class="dica" style="margin:0">Metas grandes ficam mais fáceis quando divididas. Ex.: “Ter meu escritório” → “Passar no CRC” + “Montar a sala”. Cada submeta faz parte da evolução desta meta: conforme ela avança, esta meta avança junto.</p>`}</section>`;
 }
 function blocoCusto(m) {
   const g = guardadoCusto(m), t = m.custo;
@@ -1095,7 +1119,8 @@ async function copiarTexto(t) {
 function textoCompartilhar(m) {
   const p = progresso(m), n = Math.round(p.pct * 10), pe = proximaEtapa(m);
   const ult = m.diario.filter((x) => x.texto && x.tipo !== "adiamento").sort((a, b) => b.data.localeCompare(a.data))[0];
-  const L = [`🎯 *${m.titulo}*`, `${"▓".repeat(n)}${"░".repeat(10 - n)} ${Math.round(p.pct * 100)}%`];
+  const L = [`🎯 *${m.titulo}*`, `${"▓".repeat(n)}${"░".repeat(10 - n)} ${pctTxt(p)}`];
+  if (p.extraTxt) L.push(`🚀 ${superouTxt(m, p)}`);
   if (!m.etapas.length) L.push(`📊 ${p.rot}`);
   if (m.encerrada) L.push(`${ENC[m.encerrada.status].emoji} ${ENC[m.encerrada.status].tit} em ${dataBR(m.encerrada.data)}`);
   else L.push(`📅 Prazo: ${dataBR(m.prazo)}${diasAtePrazo(m) >= 0 ? ` (faltam ${plural(diasAtePrazo(m), "dia", "dias")})` : ""}`);
@@ -1118,7 +1143,7 @@ function resumoMeta(m) {
   const p = progresso(m), M = modeloDe(m), r = ritmoMeta(m), L = [];
   L.push("Tenho uma meta pessoal e quero sua ajuda.", "", `Meta: ${m.titulo}`, `Tipo: ${M.nome}`);
   L.push(`Começo: ${dataBR(m.inicio)} · Prazo: ${dataBR(m.prazo)}${diasAtePrazo(m) >= 0 ? ` (faltam ${plural(diasAtePrazo(m), "dia", "dias")})` : " (prazo vencido)"}`);
-  L.push(`Progresso: ${Math.round(p.pct * 100)}% (${p.rot})`);
+  L.push(`Progresso: ${pctTxt(p)} (${p.rot})`); if (p.extraTxt) L.push(superouTxt(m, p));
   if (!m.encerrada) L.push(`Situação segundo o app: ${r.st}${r.prev ? ". " + r.prev : ""}`);
   if (m.motivo) L.push(`Por que essa meta importa para mim: ${m.motivo}`);
   if (m.recompensa) L.push(`Recompensa ao concluir: ${m.recompensa}`);
@@ -1128,7 +1153,7 @@ function resumoMeta(m) {
   const planos = S.d.afazeres.filter((a) => a.liga && a.liga.id === m.id);
   if (planos.length) L.push(`Rotina/planos: ${planos.map((a) => `${a.titulo} (${descPlano(a)})`).join("; ")}`);
   const cr = cumprimentoRotina(m); if (cr) L.push(`Cumpri ${Math.round(cr.pct * 100)}% da rotina nos últimos 30 dias.`);
-  const subs = submetas(m); if (subs.length) L.push(`Submetas: ${subs.map((s) => `${s.titulo} (${Math.round(progresso(s).pct * 100)}%)`).join("; ")}`);
+  const subs = submetas(m); if (subs.length) L.push(`Submetas: ${subs.map((s) => `${s.titulo} (${pctTxt(progresso(s))})`).join("; ")}`);
   const pai = metaPai(m); if (pai) L.push(`Faz parte da meta maior: ${pai.titulo}`);
   const ds = m.diario.slice().sort((a, b) => b.data.localeCompare(a.data)).slice(0, 6);
   if (ds.length) { L.push("Minhas anotações recentes:"); ds.forEach((x) => L.push(`- ${dataBR(x.data)} (${(TIPOS_DIARIO[x.tipo] || ["Anotação"])[0]}${x.nota ? ", nota " + x.nota + " de 5" : ""}): ${(x.texto || "").slice(0, 220)}`)); }
@@ -1247,7 +1272,7 @@ function abrirMural(substituir = false) {
     <div class="corpo">
       <div class="filtros">${[["todas", "Todas"], ["atingida", "Atingidas"], ["nao", "Não atingidas"], ["desisti", "Desisti"]].map(([k, t]) => `<button data-mf="${k}" class="${f === k ? "ativo" : ""}">${t}</button>`).join("")}</div>
       ${vis.length ? vis.map((m) => { const E = ENC[m.encerrada.status]; return `<button class="mural-c" data-abrir-sub="${m.id}"><div class="mural-l1"><b>${emojiMeta(m)} ${esc(m.titulo)}</b><span class="chip ${E.cls}">${E.emoji} ${E.rot}</span></div>
-        <small>${esc(cat(m.cat).nome)} · ${dataBR(m.encerrada.data)} · ${Math.round(progresso(m).pct * 100)}% feito</small>
+        <small>${esc(cat(m.cat).nome)} · ${dataBR(m.encerrada.data)} · ${pctTxt(progresso(m))} feito${progresso(m).extraTxt ? ` · 🚀 ${esc(progresso(m).extraTxt)}` : ""}</small>
         ${m.encerrada.porque ? `<p><b>${E.porque}</b> ${esc(m.encerrada.porque)}</p>` : ""}${m.encerrada.aprendi ? `<p class="aprendi"><b>Aprendi:</b> ${esc(m.encerrada.aprendi)}</p>` : ""}</button>`; }).join("")
         : `<div class="vazio">${ic("trophy")}${enc.length ? "Nenhuma meta neste filtro." : "Quando você encerrar uma meta (atingida ou não), ela aparece aqui com o porquê e o que você aprendeu."}</div>`}
     </div>`, { tela: true, aoFechar: desenhar, substituir, re: () => abrirMural(true) });
@@ -1269,7 +1294,7 @@ function blocoFoco() {
   return `<div class="sec"><span>Metas em foco</span><span>${fs.length}/3</span></div><div class="focos">${fs.map((m) => {
     const p = progresso(m), r = ritmoMeta(m), px = proxPassoTxt(m);
     return `<button class="foco-c" data-abrir-meta="${m.id}" style="--cc:${cat(m.cat).cor}"><span class="foco-l1"><b><span class="foco-emo" style="background:${fundoEmoji(m)}">${emojiMeta(m)}</span>${esc(m.titulo)}</b><span class="chip ${r.cls}">${esc(r.st)}</span></span>
-      <span class="mini-trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i></span><small>${Math.round(p.pct * 100)}% · ${p.completa ? "concluída" : textoPrazo(m)}</small>
+      <span class="mini-trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i></span><small>${pctTxt(p)} · ${p.completa ? "concluída" : textoPrazo(m)}</small>
       ${px ? `<span class="foco-prox">${ic("arrow-right")}<span>${esc(px)}</span></span>` : ""}</button>`; }).join("")}</div>`;
 }
 
@@ -1299,7 +1324,7 @@ function fazerRevisao(i = 0, metas = null) {
   const px = proxPassoTxt(m);
   const el = abrirCamada(`<h2>Revisão da semana · ${i + 1} de ${metas.length}</h2>
     <div class="rev-meta" style="--cc:${cat(m.cat).cor}"><b>${esc(m.titulo)}</b><span class="mini-trilho"><i style="width:${(p.pct * 100).toFixed(1)}%"></i></span>
-      <small>${Math.round(p.pct * 100)}% · ${textoPrazo(m)}</small><small>Nesta semana: ${fatos.length ? fatos.join(", ") : "nenhum avanço registrado"}.</small>${px ? `<small>Próximo passo: ${esc(px)}</small>` : ""}</div>
+      <small>${pctTxt(p)} · ${textoPrazo(m)}</small><small>Nesta semana: ${fatos.length ? fatos.join(", ") : "nenhum avanço registrado"}.</small>${px ? `<small>Próximo passo: ${esc(px)}</small>` : ""}</div>
     <span class="rot">Como foi a semana nesta meta?</span>
     <div class="notas">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-nota="${n}">${NOTAS[n]}</button>`).join("")}</div>
     <label style="margin-top:12px">Comentário (opcional)<textarea name="t" rows="3" maxlength="1000" placeholder="O que avançou? O que atrapalhou?"></textarea></label>
@@ -1360,19 +1385,20 @@ const doAnoSel = (ano) => S.d.metas.filter((m) => ano === "todos" || Number(m.an
 const segAnos = (sel, attr) => `<div class="seg-anos">${anosSeg().map((a) => `<button data-${attr}="${a}" class="${sel === a ? "on" : ""}">${a}</button>`).join("")}<button data-${attr}="todos" class="${sel === "todos" ? "on" : ""}">Todos os anos</button></div>`;
 function subTextoMeta(m) {
   const p = progresso(m);
-  if (m.encerrada) return rotuloEnc(m);
+  if (m.encerrada) return rotuloEnc(m) + (p.extraTxt ? ` · 🚀 ${p.extraTxt}` : "");
+  if (p.extraTxt) return `🚀 Superou: ${p.extraTxt}`;
   if (p.completa) return dataConclusao(m) ? `concluída em ${dataCurta(dataConclusao(m))}` : "concluída";
   const at = infoAtraso(m); if (at && !/ritmo/.test(at.txt)) return at.txt.charAt(0).toUpperCase() + at.txt.slice(1);
   const pe = proximaEtapa(m); if (pe) return `Próximo: ${pe.texto}${pe.prazo ? " · " + dataCurta(pe.prazo) : ""}`;
   return `${p.rot} · ${textoPrazo(m)}`;
 }
 function cartaoMeta(m) {
-  const p = progresso(m), at = metaAtrasada(m), r = m.encerrada ? { cls: ENC[m.encerrada.status].cls, st: ENC[m.encerrada.status].rot } : p.completa ? { cls: "ok", st: "Concluída" } : at ? { cls: "ruim", st: "Atrasada" } : ritmoMeta(m);
+  const p = progresso(m), at = metaAtrasada(m), r = m.encerrada ? { cls: ENC[m.encerrada.status].cls, st: ENC[m.encerrada.status].rot } : p.extraTxt ? { cls: "ok", st: "Superou 🚀" } : p.completa ? { cls: "ok", st: "Concluída" } : at ? { cls: "ruim", st: "Atrasada" } : ritmoMeta(m);
   const cor = at ? "#C62828" : r.cls === "ok" ? "#1F8A55" : corMeta(m), pai = metaPai(m);
   return `<button class="pm" data-meta="${m.id}"><span class="chip ${r.cls} pm-st">${esc(r.st)}</span>
     <span class="pm-ico" style="background:${fundoEmoji(m)}">${emojiMeta(m)}</span>
     <b>${m.foco ? "⭐ " : ""}${esc(m.titulo)}</b>${pai ? `<small class="pm-pai">↳ ${esc(pai.titulo)}</small>` : ""}
-    <span class="pm-pc">${Math.round(p.pct * 100)}%</span>
+    <span class="pm-pc">${pctTxt(p)}${p.extraTxt ? " 🚀" : ""}</span>
     <span class="pm-bar"><i style="width:${Math.max(2, p.pct * 100).toFixed(1)}%;background:${cor}"></i></span>
     <small>${esc(subTextoMeta(m))}</small></button>`;
 }
@@ -1431,8 +1457,8 @@ function telaRelatorios() {
     <div class="taxa"><span>Em andamento<small>${andamento.length - atrasadas.length} no ritmo · ${atrasadas.length} ${atrasadas.length === 1 ? "atrasada" : "atrasadas"}</small></span><b>${andamento.length}</b></div>
     <div class="taxa"><span>Taxa de sucesso<small>${enc ? `${concl.length} concluídas de ${enc} encerradas` : "aparece quando alguma meta terminar"}</small></span><b>${taxa == null ? "—" : taxa + "%"}</b></div>
     ${cartao("⚠️ Atrasadas", atrasadas.map((m) => { const a = infoAtraso(m); return linha(m, a.txt, a.val, "ruim"); }), "Nenhuma meta atrasada. 👏")}
-    ${cartao("🎯 No ritmo", andamento.filter((m) => !metaAtrasada(m)).sort((x, y) => x.prazo.localeCompare(y.prazo)).map((m) => linha(m, `${progresso(m).rot} · ${textoPrazo(m)}`, `${Math.round(progresso(m).pct * 100)}%`)), "Nenhuma meta no ritmo agora.")}
-    ${cartao("🏆 Concluídas", concl.sort((x, y) => dc(y).localeCompare(dc(x))).map((m) => linha(m, dc(m) ? `concluída em ${dataBR(dc(m))}` : "concluída", "✓", "ok")), "Nenhuma concluída ainda. A primeira vem aí!")}
+    ${cartao("🎯 No ritmo", andamento.filter((m) => !metaAtrasada(m)).sort((x, y) => x.prazo.localeCompare(y.prazo)).map((m) => linha(m, `${progresso(m).rot} · ${textoPrazo(m)}`, pctTxt(progresso(m)))), "Nenhuma meta no ritmo agora.")}
+    ${cartao("🏆 Concluídas", concl.sort((x, y) => dc(y).localeCompare(dc(x))).map((m) => { const p = progresso(m); return linha(m, (dc(m) ? `concluída em ${dataBR(dc(m))}` : "concluída") + (p.extraTxt ? ` · 🚀 superou: ${p.rot.split(" · ")[0]} (${p.extraTxt})` : ""), p.extraTxt ? pctTxt(p) : "✓", "ok"); }), "Nenhuma concluída ainda. A primeira vem aí!")}
     ${cartao("🏳️ Desistências e não atingidas", [...desist, ...naoAt].sort((x, y) => y.encerrada.data.localeCompare(x.encerrada.data)).map((m) => linha(m, m.encerrada.porque ? `Por quê: ${m.encerrada.porque}` : ENC[m.encerrada.status].rot, dataCurta(m.encerrada.data))), "Nenhuma.")}`;
   return `<header class="topo"><div class="topo-linha"><span class="bt-redondo vazio"></span><div class="tit"><b>Relatório das metas</b><small>atualizado hoje</small></div><span class="bt-redondo vazio"></span></div>
     ${segAnos(S.relAno, "rel-ano")}</header><main class="conteudo" style="padding-top:12px">${corpo}</main>`;

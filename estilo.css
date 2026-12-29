@@ -630,3 +630,7 @@ textarea:focus { border-color: var(--preto); }
 .folha .rot.rot-rt, .rot.rot-rt { display: flex; flex-direction: row; width: 100%; text-align: left; justify-content: space-between; align-items: center; flex-wrap: nowrap; }
 .motivo-bloco { display: flex; flex-direction: column; gap: 8px; background: #FFFBEA; border-color: #F3E7B5; }
 .mt-l { display: flex; gap: 8px; font-size: 14px; line-height: 1.4; }
+/* 3.2: superou a meta e partes das submetas */
+.superou { display: inline-flex; gap: 6px; align-items: center; margin: 8px 4px 2px; padding: 7px 12px; border-radius: 12px; background: rgba(255,214,102,.95); color: #5a3d00; font-size: 13.5px; line-height: 1.35; }
+.superou-selo { font-size: .6em; vertical-align: middle; }
+.sub-vale { font-size: 11.5px; font-weight: 700; color: var(--destaque); background: var(--fundo-suave); padding: 4px 8px; border-radius: 99px; white-space: nowrap; flex: none; }
