@@ -2,7 +2,7 @@
 /* Gestor de Metas — app instalável, dados guardados só no aparelho.
    Família: Gestor de Finanças (mesmo endereço, pastas vizinhas). */
 
-const VERSAO_APP = "3.2";
+const VERSAO_APP = "3.3";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -78,6 +78,7 @@ function normalizar(d) {
     m.itens.forEach((i) => { i.leituras ||= []; });
     // versão 3.0: modelo, etapas, diário, eventos, custo
     for (const k of ["etapas", "diario", "eventos", "custoRegs"]) if (!Array.isArray(m[k])) m[k] = [];
+    m.etapas.forEach((e) => { if (!Array.isArray(e.subs)) e.subs = []; });
     m.modelo ||= m.tipo === "lista" ? "leitura" : m.tipo === "valor" ? "dinheiro" : m.tipo === "numero" ? "habito" : "personalizada";
     if (m.pai && !d.metas.some((x) => x.id === m.pai)) m.pai = null;
   });
@@ -159,6 +160,8 @@ const rotuloRepete = (a) => a.repete === "semanal" ? `Toda ${DIAS[diaSemana(a.da
 const porHora = (x, y) => (x.hora || "99").localeCompare(y.hora || "99") || x.titulo.localeCompare(y.titulo);
 const afazeresDoDia = (iso) => S.d.afazeres.filter((a) => valeNoDia(a, iso)).sort(porHora);
 const atrasados = () => { const h = hoje(); return S.d.afazeres.filter((a) => a.repete === "nao" && a.data < h && !a.feitos[a.data]).sort((x, y) => x.data.localeCompare(y.data)); };
+// sub-etapas: a etapa vale 1 quando feita; antes disso, a fração das sub-etapas feitas
+const valorEtapa = (e) => (e.feito ? 1 : e.subs && e.subs.length ? e.subs.filter((s) => s.feito).length / e.subs.length : 0);
 // fração de uma submeta no progresso da meta maior (desistidas/não atingidas saem da conta)
 const fracaoSub = (s) => (s.encerrada ? (s.encerrada.status === "atingida" ? 1 : null) : Math.min(1, progresso(s).pct));
 function progresso(m) {
@@ -177,7 +180,7 @@ function progresso(m) {
   else if (m.tipo === "etapas") {
     // cada etapa vale 1 parte; cada submeta vale 1 parte proporcional ao quanto já andou
     const ne = (m.etapas || []).length, fe = (m.etapas || []).filter((e) => e.feito).length, tot = ne + subs.length;
-    feito = fe + somaSub; alvo = Math.max(tot, 1);
+    feito = (m.etapas || []).reduce((s, e) => s + valorEtapa(e), 0) + somaSub; alvo = Math.max(tot, 1);
     rot = !tot ? "Nenhuma etapa ainda" : ne ? `${fe} de ${ne} ${ne === 1 ? "etapa" : "etapas"}${txtSubs}` : `${subsOk} de ${subs.length} ${subs.length === 1 ? "submeta" : "submetas"}`;
     const pct = Math.max(0, Math.min(1, feito / alvo));
     return { feito, alvo, pct, pctTotal: pct, rot, completa: pct >= 1 - 1e-9, extraTxt: "" };
@@ -352,7 +355,7 @@ function proximosDias(iso) {
   const linhas = [];
   for (let i = 1; i <= 4; i++) {
     const d = somaDias(iso, i), l = afazeresDoDia(d), pend = l.filter((a) => !a.feitos[d]);
-    const prazos = [...S.d.metas.filter((m) => !m.encerrada && m.prazo === d && !progresso(m).completa).map((m) => m.titulo), ...S.d.metas.filter((m) => !m.encerrada).flatMap((m) => m.etapas.filter((e) => !e.feito && e.prazo === d).map((e) => "etapa " + e.texto)), ...S.d.compras.filter((x) => x.prazo === d && !x.comprado).map((x) => x.nome)];
+    const prazos = [...S.d.metas.filter((m) => !m.encerrada && m.prazo === d && !progresso(m).completa).map((m) => m.titulo), ...S.d.metas.filter((m) => !m.encerrada).flatMap((m) => m.etapas.filter((e) => !e.feito && e.prazo === d).map((e) => "etapa " + e.texto).concat(m.etapas.filter((e) => !e.feito).flatMap((e) => (e.subs || []).filter((s) => !s.feito && s.prazo === d).map((s) => "sub-etapa " + s.texto)))), ...S.d.compras.filter((x) => x.prazo === d && !x.comprado).map((x) => x.nome)];
     const nomes = pend.slice(0, 2).map((a) => (a.hora ? a.hora + " " : "") + a.titulo).join(" · ") + (pend.length > 2 ? ` · +${pend.length - 2}` : "");
     const dt = dataDe(d), dia = `${DIAS[dt.getDay()].replace("-feira", "").slice(0, 3)} ${dataCurta(d)}`;
     linhas.push(`<button class="prox-dia${pend.length ? "" : " livre"}" data-ir-dia="${d}">
@@ -471,6 +474,7 @@ function telaMeta(id, substituir = false, opts = {}) {
   $$("[data-etapa]", el).forEach((b) => (b.onclick = () => {
     const e = m.etapas.find((x) => x.id === b.dataset.etapa), antes = progresso(m).completa;
     e.feito = !e.feito; if (e.feito) e.feitoEm = hoje(); else delete e.feitoEm;
+    if (e.feito && e.subs) e.subs.forEach((s) => { if (!s.feito) { s.feito = true; s.feitoEm = hoje(); } });
     gravar(); de_novo();
     if (e.feito) aviso(!antes && progresso(m).completa ? "Todas as etapas concluídas! 🎉" : "Etapa concluída 👏");
   }));
@@ -1479,12 +1483,78 @@ function blocoEtapas(m) {
       return `<div class="etr${e.feito ? " feito" : ""}${e === pe ? " atual" : ""}" data-et-row="${e.id}"><span class="hand" data-arrastar aria-label="Arrastar para mudar a ordem">☰</span>
         <button class="marca" data-etapa="${e.id}" aria-label="${e.feito ? "Desmarcar etapa" : "Marcar etapa como feita"}"><i>${e.feito ? ic("check") : ""}</i></button>
         <button class="et-m" data-edit-etapa="${e.id}"><span class="et-txt">${esc(e.texto)}</span>${e.nota ? `<small>${esc(e.nota)}</small>` : ""}</button>
-        ${chip}<button class="rm" data-menu-etapa="${e.id}" aria-label="Opções da etapa">${ic("ellipsis-vertical")}</button></div>`; }).join("")
+        ${chip}<button class="rm" data-menu-etapa="${e.id}" aria-label="Opções da etapa">${ic("ellipsis-vertical")}</button>${blocoSubEtapas(e)}</div>`; }).join("")
       : `<p class="dica" style="margin:0 0 8px">Nenhuma etapa ainda. Divida a meta em passos menores, cada um com uma data. Ex.: ler o edital, fazer simulado.</p>`}</div>
     <form class="addet" data-add-etapa><div class="addet-l"><input name="t" maxlength="120" placeholder="Nova etapa…" required aria-label="Nova etapa"><label class="addet-d"><span data-addet-txt>📅 data</span><input name="d" type="date" aria-label="Data da etapa"></label></div>
       <button class="btn preto">${ic("plus")} Adicionar etapa</button></form></section>`;
 }
+S.subAbertas ||= {};
+function blocoSubEtapas(e) {
+  const subs = e.subs || [], n = subs.length, f = subs.filter((s) => s.feito).length, h = hoje();
+  const aberta = S.subAbertas[e.id] ?? (!e.feito && n > 0);
+  if (!n && !aberta && e.feito) return "";
+  if (!n && !aberta) return `<div class="sub-et"><button class="sub-novo" data-sub-abrir="${e.id}">＋ sub-etapas</button></div>`;
+  const resumo = n ? `<button class="sub-res${f === n ? " ok" : ""}" data-sub-abrir="${e.id}">${f} de ${n} ${n === 1 ? "sub-etapa" : "sub-etapas"}${f === n ? " · baixa automática" : ` <span class="sub-mb"><i style="width:${((f / n) * 100).toFixed(0)}%"></i></span> ${Math.round((f / n) * 100)}%`} ${aberta ? "▴" : "▾"}</button>` : "";
+  if (!aberta) return `<div class="sub-et">${resumo}</div>`;
+  return `<div class="sub-et">${resumo}<div class="sub-lista">${subs.map((s) => { const atr = !s.feito && s.prazo && s.prazo < h;
+    return `<div class="sub-l2${s.feito ? " feito" : ""}"><button class="sck${s.feito ? " f" : ""}" data-sub-ck="${e.id}:${s.id}" aria-label="${s.feito ? "Desmarcar" : "Marcar"} sub-etapa">${s.feito ? ic("check") : ""}</button>
+      <button class="sub-txt" data-sub-edit="${e.id}:${s.id}">${esc(s.texto)}</button>
+      ${s.feito ? `<span class="sub-d ok">✓ ${s.feitoEm ? dataCurta(s.feitoEm) : ""}</span>` : `<label class="sub-d${atr ? " late" : s.prazo ? "" : " sem"}">${s.prazo ? `📅 ${dataCurta(s.prazo)}` : "＋ data"}<input type="date" data-sub-data="${e.id}:${s.id}" value="${s.prazo || ""}" aria-label="Data da sub-etapa"></label>`}</div>`; }).join("")}
+    <form class="sub-add" data-sub-add="${e.id}"><input name="t" maxlength="120" placeholder="＋ sub-etapa" aria-label="Nova sub-etapa" required><label class="sub-d sem"><span data-sub-add-txt>📅</span><input type="date" name="d" aria-label="Data da nova sub-etapa"></label><button class="sub-ok" aria-label="Adicionar sub-etapa">${ic("plus")}</button></form></div></div>`;
+}
+// marca a etapa sozinha quando todas as sub-etapas ficam prontas (e desmarca se alguma voltar)
+function conferirEtapa(e) {
+  const n = e.subs.length; if (!n) return null;
+  const todas = e.subs.every((s) => s.feito);
+  if (todas && !e.feito) { e.feito = true; e.feitoEm = e.subs.map((s) => s.feitoEm || hoje()).sort().pop(); return "baixa"; }
+  if (!todas && e.feito) { e.feito = false; delete e.feitoEm; return "volta"; }
+  return null;
+}
+function ligarSubEtapas(el, m, de_novo) {
+  const achar = (v) => { const [eid, sid] = v.split(":"); const e = m.etapas.find((x) => x.id === eid); return [e, e && e.subs.find((x) => x.id === sid)]; };
+  $$("[data-sub-abrir]", el).forEach((b) => (b.onclick = () => { const id = b.dataset.subAbrir, e = m.etapas.find((x) => x.id === id); S.subAbertas[id] = !(S.subAbertas[id] ?? (!e.feito && e.subs.length > 0)); de_novo(); if (S.subAbertas[id]) setTimeout(() => { const i = $(`.camada:last-child [data-sub-add="${id}"] input[name=t]`); if (i && !e.subs.length) i.focus(); }, 40); }));
+  $$("[data-sub-ck]", el).forEach((b) => (b.onclick = () => {
+    const [e, s] = achar(b.dataset.subCk), antes = progresso(m).completa; s.feito = !s.feito; if (s.feito) s.feitoEm = hoje(); else delete s.feitoEm;
+    const r = conferirEtapa(e); gravar(); de_novo();
+    if (r === "baixa") aviso(!antes && progresso(m).completa ? "Todas as etapas concluídas! 🎉" : `Etapa “${e.texto}” concluída 👏`); else if (s.feito) aviso("Sub-etapa feita");
+  }));
+  $$("[data-sub-data]", el).forEach((inp) => {
+    inp.onclick = (ev) => { ev.stopPropagation(); try { inp.showPicker(); } catch (_) {} };
+    inp.onchange = () => { const [, s] = achar(inp.dataset.subData); s.prazo = inp.value || null; gravar(); de_novo(); };
+  });
+  $$("[data-sub-edit]", el).forEach((b) => (b.onclick = () => { const [e, s] = achar(b.dataset.subEdit); editarSubEtapa(m, e, s); }));
+  $$("[data-sub-add]", el).forEach((f) => {
+    const e = m.etapas.find((x) => x.id === f.dataset.subAdd), t = $("[data-sub-add-txt]", f);
+    f.d.onclick = () => { try { f.d.showPicker(); } catch (_) {} };
+    f.d.onchange = () => { t.textContent = f.d.value ? `📅 ${dataCurta(f.d.value)}` : "📅"; };
+    f.onsubmit = (ev) => {
+      ev.preventDefault(); const tx = f.t.value.trim(); if (!tx) return;
+      e.subs.push({ id: novoId(), texto: tx, prazo: f.d.value || null, feito: false }); conferirEtapa(e); S.subAbertas[e.id] = true; gravar(); de_novo();
+      setTimeout(() => { const i = $(`.camada:last-child [data-sub-add="${e.id}"] input[name=t]`); if (i) i.focus(); }, 40);
+    };
+  });
+}
+function editarSubEtapa(m, e, s) {
+  if (!s) return;
+  const el = abrirCamada(`<h2>Editar sub-etapa</h2><p class="dica" style="text-align:center;margin-top:-8px">Etapa: ${esc(e.texto)}</p><form data-f>
+    <label>Nome<input name="t" maxlength="120" required value="${esc(s.texto)}"></label>
+    <span class="rot">Fazer até</span><div class="dois-data"><input type="date" name="d" value="${s.prazo || ""}" aria-label="Fazer até"><button type="button" class="btn leve" data-sem-data>Sem data</button></div>
+    <div class="atalhos-data">${[["7", "+1 semana"], ["15", "+15 dias"], ["30", "+1 mês"], ["etapa", "Data da etapa"]].map(([k, n]) => `<button type="button" data-atd="${k}" ${k === "etapa" && !e.prazo ? "disabled" : ""}>${n}</button>`).join("")}</div>
+    <label class="marcar-linha"><input type="checkbox" name="feito" ${s.feito ? "checked" : ""}> Sub-etapa feita</label>
+    <div class="botoes"><button class="btn preto">${ic("check")} Salvar</button><button type="button" class="btn perigo" data-excluir>${ic("trash")} Excluir</button></div></form>`, { aoFechar: refrescar });
+  const f = $("[data-f]", el);
+  $("[data-sem-data]", el).onclick = () => { f.d.value = ""; };
+  $$("[data-atd]", el).forEach((b) => (b.onclick = () => { const k = b.dataset.atd; f.d.value = k === "etapa" ? e.prazo : somaDias(f.d.value && f.d.value > hoje() ? f.d.value : hoje(), Number(k)); }));
+  f.onsubmit = (ev) => {
+    ev.preventDefault(); const t = f.t.value.trim(); if (!t) return;
+    s.texto = t; s.prazo = f.d.value || null;
+    if (f.feito.checked && !s.feito) s.feitoEm = hoje(); if (!f.feito.checked) delete s.feitoEm; s.feito = f.feito.checked;
+    const r = conferirEtapa(e); gravar(); fechar(); aviso(r === "baixa" ? `Etapa “${e.texto}” concluída 👏` : "Sub-etapa atualizada");
+  };
+  armar($("[data-excluir]", el), () => { e.subs = e.subs.filter((x) => x.id !== s.id); conferirEtapa(e); gravar(); fechar(); aviso("Sub-etapa excluída"); });
+}
 function ligarEtapas(el, m, de_novo) {
+  ligarSubEtapas(el, m, de_novo);
   $$("[data-data-etapa]", el).forEach((inp) => {
     inp.onclick = (ev) => { ev.stopPropagation(); try { inp.showPicker(); } catch (_) {} };
     inp.onchange = () => { const e = m.etapas.find((x) => x.id === inp.dataset.dataEtapa); e.prazo = inp.value || null; gravar(); de_novo(); aviso(e.prazo ? `Etapa para ${dataBR(e.prazo)}` : "Data tirada"); };
@@ -1497,7 +1567,7 @@ function ligarEtapas(el, m, de_novo) {
     fe.d.onchange = () => { t.textContent = fe.d.value ? `📅 ${dataCurta(fe.d.value)}` : "📅 data"; t.parentNode.classList.toggle("com", !!fe.d.value); };
     fe.onsubmit = (ev) => {
       ev.preventDefault(); const tx = fe.t.value.trim(); if (!tx) return;
-      m.etapas.push({ id: novoId(), texto: tx, prazo: fe.d.value || null, feito: false }); gravar(); de_novo();
+      m.etapas.push({ id: novoId(), texto: tx, prazo: fe.d.value || null, feito: false, subs: [] }); gravar(); de_novo();
       setTimeout(() => { const i = $(".camada:last-child [data-add-etapa] input[name=t]"); if (i) i.focus(); }, 30);
     };
   }
@@ -1506,9 +1576,10 @@ function ligarEtapas(el, m, de_novo) {
   $$("[data-arrastar]", lista).forEach((h) => (h.onpointerdown = (ev) => {
     ev.preventDefault(); const row = h.closest(".etr"), rows = $$(".etr", lista), ini = rows.indexOf(row), alt = row.offsetHeight, y0 = ev.clientY;
     let alvo = ini; row.classList.add("arrastando"); h.setPointerCapture(ev.pointerId);
+    const meios = rows.map((r) => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; });
     h.onpointermove = (e2) => {
-      const dy = e2.clientY - y0; row.style.transform = `translateY(${dy}px)`;
-      alvo = Math.max(0, Math.min(rows.length - 1, ini + Math.round(dy / alt)));
+      const dy = e2.clientY - y0, y = meios[ini] + dy; row.style.transform = `translateY(${dy}px)`;
+      alvo = ini; rows.forEach((r, i) => { if (i < ini && y < meios[i]) alvo = Math.min(alvo, i); if (i > ini && y > meios[i]) alvo = Math.max(alvo, i); });
       rows.forEach((r, i) => { if (r === row) return; const s = i > ini && i <= alvo ? -alt : i < ini && i >= alvo ? alt : 0; r.style.transform = s ? `translateY(${s}px)` : ""; });
     };
     h.onpointerup = h.onpointercancel = () => {
@@ -2222,6 +2293,10 @@ function proximosAvisos() {
       for (const e of m.etapas) {
         if (e.feito || !e.prazo) continue; const de = diffDias(iso, e.prazo); if (![3, 1, 0].includes(de)) continue;
         lista.push({ id: `e-${e.id}-${iso}`, at, titulo: de === 0 ? `Etapa vence hoje: ${e.texto}` : de === 1 ? `Etapa vence amanhã: ${e.texto}` : `Etapa em 3 dias: ${e.texto}`, corpo: `Meta: ${m.titulo}` });
+      }
+      for (const e of m.etapas) for (const s of e.subs || []) {
+        if (e.feito || s.feito || !s.prazo) continue; const ds = diffDias(iso, s.prazo); if (![1, 0].includes(ds)) continue;
+        lista.push({ id: `se-${s.id}-${iso}`, at, titulo: ds === 0 ? `Sub-etapa vence hoje: ${s.texto}` : `Sub-etapa vence amanhã: ${s.texto}`, corpo: `${e.texto} · ${m.titulo}` });
       }
       const d = diffDias(iso, m.prazo); if (![7, 1, 0].includes(d) || progresso(m).completa) continue;
       lista.push({ id: `p-${m.id}-${iso}`, at, titulo: `${quando(d)}: ${m.titulo}`, corpo: `${progresso(m).rot}. Abra o app para ver o que falta.` });
